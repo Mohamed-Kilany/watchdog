@@ -313,7 +313,9 @@ fn map_analyzer(error: AnalyzerError) -> WatchdogError {
         | AnalyzerError::InvalidSchema { .. }
         | AnalyzerError::UnsupportedInput { .. }
         | AnalyzerError::UnsupportedInputKind(_) => ErrorCode::AnalyzerError,
-        AnalyzerError::ReportNotFound(_) | AnalyzerError::InvalidReportId(_) => ErrorCode::NotFound,
+        AnalyzerError::ReportNotFound(_)
+        | AnalyzerError::InvalidReportId(_)
+        | AnalyzerError::InputNotFound(_) => ErrorCode::NotFound,
         AnalyzerError::Cancelled
         | AnalyzerError::Message(_)
         | AnalyzerError::Io(_)

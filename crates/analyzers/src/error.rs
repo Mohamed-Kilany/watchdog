@@ -3,7 +3,7 @@
 //! The host maps these onto the published [`watchdog_core::ErrorCode`] values;
 //! the analyzer crate itself stays independent of the host error envelope.
 
-use crate::inputs::InputKind;
+use crate::report::InputKind;
 
 /// Result type used across the analyzer engine.
 pub type Result<T> = std::result::Result<T, AnalyzerError>;
