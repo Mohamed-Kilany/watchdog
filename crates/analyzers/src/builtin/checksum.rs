@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::context::RunContext;
-use crate::error::{AnalyzerError, Result};
+use crate::error::Result;
 use crate::inputs::AnalyzerInput;
 use crate::registry::Analyzer;
 use crate::report::{AnalyzerOutcome, InputKind};
@@ -112,6 +112,7 @@ impl Analyzer for FileChecksum {
 mod tests {
     use super::*;
     use crate::context::{CancellationToken, ProgressEvent, ProgressSink, RunContext};
+    use crate::error::AnalyzerError;
     use std::sync::{Arc, Mutex};
 
     fn hash_of(bytes: &[u8]) -> (AnalyzerOutcome, Vec<u64>) {
