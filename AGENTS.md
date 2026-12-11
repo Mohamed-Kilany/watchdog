@@ -94,8 +94,9 @@ Camera2 app (`android/`, package `app.watchdog.remote`).
   - `all checks` is the single aggregate required check. It runs with `if: always()` and
     fails if any dependency failed or was cancelled; planned skips (docs-only PRs) pass.
   - every job has `timeout-minutes`.
-- `codeql.yml` (PR-only): `security-and-quality` CodeQL for `rust` (build-mode none),
-  `javascript-typescript`, `python` and GitHub Actions workflows.
+- `codeql.yml` (PR + push to master): `security-and-quality` CodeQL for `rust`
+  (build-mode none), `javascript-typescript`, `python` and GitHub Actions workflows. The
+  master run feeds the Security tab; PR runs gate merges.
 - `dependency-review.yml` (PR-only, non-draft): fails on high/critical vulnerable
   dependency changes and comments the summary on failure.
 - `dependabot.yml`: weekly grouped updates for cargo, npm (`/ui`), Gradle (`/android`) and
