@@ -1,26 +1,67 @@
 # Analysis
 
-> Status: skeleton (M1). Every analyzer lands during M7 with its own parameter
-> documentation and golden-file tests. This page defines the framework contracts and the
-> OTT rollup model; parameters are filled in as analyzers ship.
+> Status: framework implemented (M7-T01). Media analyzers land through M7-T03..T14 with
+> their own parameter documentation and golden-file tests. This page defines the framework
+> contracts and the OTT rollup model; parameters are filled in as analyzers ship.
 
 ## Framework contract
 
 ```rust
-trait Analyzer {
-    fn id(&self) -> &'static str;             // stable, kebab-case
-    fn description(&self) -> &str;             // human + LLM-consumable
-    fn inputs(&self) -> AnalyzerInputs;        // video | image | audio | sequence
-    fn params_schema(&self) -> JsonSchema;     // validated before run
-    fn run(&self, input: AnalyzerInput, params: Params, ctx: &RunContext) -> Report;
+pub trait Analyzer: Send + Sync {
+    fn id(&self) -> &'static str;                  // stable id
+    fn description(&self) -> &'static str;         // human + LLM-consumable
+    fn inputs(&self) -> &'static [InputKind];      // image | video | audio | sequence | any
+    fn params_schema(&self) -> serde_json::Value;  // JSON Schema, validated before run
+    fn default_params(&self) -> serde_json::Value;
+    fn run(&self, input: &AnalyzerInput, params: &Value, ctx: &RunContext) -> Result<AnalyzerOutcome>;
 }
 ```
 
-- Reports are **versioned JSON** (`"schema": "watchdog.report.v1"`).
-- Findings carry: `start_ms`/`end_ms` or `frame_index`, `severity` (info|warn|critical),
-  `rule` reference, `message`, optional `evidence` (thumbnail path/media id).
-- Cancellation, progress events and partial results are first-class (long 1080p files).
-- Evidence frames are stored as JPEG thumbs under the report id in the media store.
+- `watchdog-analyzers` owns the registry, runner, report model, file store and HTML renderer.
+- Reports are **versioned JSON** (`"schema": "watchdog.report.v1"`, `"version": 1`) and must
+  validate against [report-schema.json](report-schema.json).
+- Findings carry `start_ms`/`end_ms` or `frame_index`, `severity`
+  (`info|warning|critical`), a stable `code`, `message` and an optional `evidence` path.
+- Cancellation is cooperative (`RunContext::is_cancelled`); analyzers stop between work units
+  and return `AnalyzerError::Cancelled`. Progress events carry analyzer, stage, current and
+  total units.
+- Evidence files live under `<data_dir>/reports/<report-id>/evidence/`.
+
+## Running an analysis
+
+```bash
+# Byte-oriented framework smoke test; works with no ffmpeg installed.
+watchdog analyze run --file ./capture.mp4
+
+# Pick analyzers and override parameters (JSON keyed by analyzer id).
+watchdog analyze run --file ./capture.mp4 --analyzers file_checksum \
+  --params '{"file_checksum":{"chunk_size":65536}}' --json
+
+watchdog analyze list-analyzers --json
+watchdog analyze report <report-id> --format html --output report.html
+```
+
+`--media-id` is reserved for the M5 media store; until then input comes from `--file`.
+Analyzer parameter objects are validated against each analyzer's JSON Schema before the run;
+invalid parameters fail only that analyzer and appear in the report (`status: "failed"`).
+Ctrl+C cancels cooperatively and still stores a `cancelled` report with partial results.
+
+### Report storage
+
+```text
+<data_dir>/reports/<id>.json       canonical report
+<data_dir>/reports/<id>.html       standalone HTML rendering
+<data_dir>/reports/<id>/evidence/  thumbnails and heatmaps
+```
+
+Report ids embed the UTC creation second, the process id and a sequence number; the store
+rejects ids with path separators or other unsafe characters.
+
+### Built-in framework analyzer
+
+| Analyzer id | Inputs | Metrics | Purpose |
+|---|---|---|---|
+| `file_checksum` | any | `size_bytes`, `sha256`, `chunk_size` | reference analyzer: streaming progress, cancellation, deterministic digest |
 
 ## Bundled ffmpeg analyzers (M7)
 

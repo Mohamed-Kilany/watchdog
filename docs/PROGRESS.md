@@ -115,7 +115,7 @@ Builds in CI: Gradle 9.6.0 + AGP 9.5.0 (built-in Kotlin), JDK 17, compile/target
 
 ## M7. Analyzers
 
-- [ ] M7-T01 Analyzer framework:
+- [x] M7-T01 Analyzer framework: `watchdog-analyzers` now provides the `Analyzer` trait and registry, JSON Schema parameter validation (`jsonschema`, analyzer defaults merged under caller values), cooperative cancellation and progress events, a file report store under `<data_dir>/reports` (`<id>.json`, `<id>.html`, `<id>/evidence/`) and a standalone escaped HTML renderer. Reports follow the published `watchdog.report.v1` contract (`docs/report-schema.json`, validated against the embedded schema in tests) with per-analyzer status/duration/params/findings/metrics plus summary counts. The built-in `file_checksum` analyzer exercises the pipeline end to end; `watchdog analyze run --file PATH [--analyzers IDS] [--params JSON] [--json]`, `analyze report <id> [--format json|html] [--output PATH]` and `analyze list-analyzers [--json]` are wired, Ctrl+C cancels cooperatively and still stores partial results, and media-id inputs return a clear M5 notice. `docs/analysis.md` documents the contract, storage and CLI.
 - [ ] M7-T02 ffmpeg/ffprobe bundling:
 - [ ] M7-T03 Media probe:
 - [ ] M7-T04 Black screen analyzer:

@@ -1,0 +1,229 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Mohamed-Kilany/watchdog/master/docs/report-schema.json",
+  "title": "watchdog analysis report",
+  "description": "Versioned report produced by `watchdog analyze run`. Schema identifier: watchdog.report.v1. Consumers must check `schema` and `version` before reading fields.",
+  "type": "object",
+  "required": [
+    "schema",
+    "version",
+    "id",
+    "created_at",
+    "status",
+    "input",
+    "analyzers",
+    "summary"
+  ],
+  "properties": {
+    "schema": {
+      "const": "watchdog.report.v1",
+      "description": "Stable schema identifier."
+    },
+    "version": {
+      "const": 1,
+      "description": "Integer schema version."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+      "description": "Unique report id; also the JSON/HTML file stem under <data_dir>/reports."
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Creation time in RFC 3339 UTC."
+    },
+    "status": {
+      "enum": ["complete", "partial", "cancelled", "failed"],
+      "description": "Overall run status. `partial` means at least one analyzer completed and at least one failed."
+    },
+    "input": {
+      "$ref": "#/$defs/input"
+    },
+    "analyzers": {
+      "type": "array",
+      "description": "Per-analyzer results in execution order.",
+      "items": {
+        "$ref": "#/$defs/analyzer"
+      }
+    },
+    "summary": {
+      "$ref": "#/$defs/summary"
+    },
+    "message": {
+      "type": "string",
+      "description": "Optional top-level context, for example why a run was cancelled."
+    }
+  },
+  "$defs": {
+    "input": {
+      "type": "object",
+      "required": ["path", "kind", "size_bytes"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Path as supplied by the caller."
+        },
+        "media_id": {
+          "type": "string",
+          "description": "Library media id when the input came from the media store (M5)."
+        },
+        "kind": {
+          "enum": ["image", "video", "audio", "sequence", "any"],
+          "description": "Detected input kind."
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Input size in bytes when the run started."
+        }
+      },
+      "additionalProperties": false
+    },
+    "analyzer": {
+      "type": "object",
+      "required": [
+        "id",
+        "version",
+        "status",
+        "duration_ms",
+        "params",
+        "summary"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable analyzer id (kebab-case or snake_case)."
+        },
+        "version": {
+          "type": "string",
+          "description": "Analyzer crate version."
+        },
+        "status": {
+          "enum": ["completed", "failed", "cancelled", "skipped"],
+          "description": "Analyzer outcome."
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Wall-clock runtime in milliseconds."
+        },
+        "params": {
+          "type": "object",
+          "description": "Effective, validated parameters after applying defaults."
+        },
+        "summary": {
+          "type": "string",
+          "description": "One-line result summary."
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/finding"
+          }
+        },
+        "metrics": {
+          "type": "object",
+          "description": "Analyzer-defined metrics.",
+          "additionalProperties": true
+        },
+        "error": {
+          "type": "string",
+          "description": "Error message for failed or cancelled entries."
+        }
+      },
+      "additionalProperties": false
+    },
+    "finding": {
+      "type": "object",
+      "required": ["severity", "code", "message"],
+      "properties": {
+        "severity": {
+          "enum": ["info", "warning", "critical"],
+          "description": "Finding severity."
+        },
+        "code": {
+          "type": "string",
+          "description": "Stable rule or detection code defined by the analyzer."
+        },
+        "message": {
+          "type": "string",
+          "description": "Human-readable description."
+        },
+        "start_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Start offset in milliseconds for time-based findings."
+        },
+        "end_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "End offset in milliseconds for time-based findings."
+        },
+        "frame_index": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Frame index for still or sequence findings."
+        },
+        "evidence": {
+          "type": "string",
+          "description": "Relative evidence path under reports/<id>/evidence/."
+        }
+      },
+      "additionalProperties": false
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "analyzers_total",
+        "analyzers_completed",
+        "analyzers_failed",
+        "analyzers_cancelled",
+        "analyzers_skipped",
+        "findings"
+      ],
+      "properties": {
+        "analyzers_total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "analyzers_completed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "analyzers_failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "analyzers_cancelled": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "analyzers_skipped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "object",
+          "required": ["info", "warning", "critical"],
+          "properties": {
+            "info": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "warning": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "critical": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

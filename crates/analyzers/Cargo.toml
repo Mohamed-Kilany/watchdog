@@ -10,10 +10,17 @@ rust-version.workspace = true
 
 [dependencies]
 watchdog-core.workspace = true
+hex = "0.4"
+jsonschema.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.10"
 thiserror.workspace = true
+time.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true
