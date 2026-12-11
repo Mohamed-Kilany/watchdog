@@ -47,10 +47,8 @@ updates:
     directory: /
     target-branch: master
     schedule:
-      interval: weekly
-      day: monday
-      time: "06:00"
-      timezone: Etc/UTC
+      interval: cron
+      cronjob: "*/20 * * * *"
     open-pull-requests-limit: 10
     rebase-strategy: auto
     labels:
