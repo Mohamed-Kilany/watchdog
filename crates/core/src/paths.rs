@@ -9,6 +9,7 @@
 //!   keys/      adbkey / adbkey.pub  (RSA-2048, never ~/.android)
 //!   presets/   named camera-control presets (JSON, M4-T11)
 //!   media/     received media items (see media/<shard>/…)
+//!   reports/   analyzer reports (JSON, M7-T01; indexed by SQLite later)
 //!   db/        watchdog.db (SQLite index: media, jobs, reports, devices)
 //!   logs/      watchdog-YYYY-MM-DD.log (daily rotation)
 //!   cache/     transient data (extracted tools staging, thumbnails)
@@ -73,6 +74,8 @@ pub struct DataPaths {
     pub presets: PathBuf,
     /// Media store root.
     pub media: PathBuf,
+    /// Analyzer report files (M7-T01).
+    pub reports: PathBuf,
     /// SQLite index directory.
     pub db: PathBuf,
     /// Log files directory.
@@ -95,6 +98,7 @@ impl DataPaths {
             keys: root.join("keys"),
             presets: root.join("presets"),
             media: root.join("media"),
+            reports: root.join("reports"),
             db: root.join("db"),
             logs: root.join("logs"),
             cache: root.join("cache"),
@@ -111,6 +115,7 @@ impl DataPaths {
             ("keys", self.keys.clone()),
             ("presets", self.presets.clone()),
             ("media", self.media.clone()),
+            ("reports", self.reports.clone()),
             ("db", self.db.clone()),
             ("logs", self.logs.clone()),
             ("cache", self.cache.clone()),
