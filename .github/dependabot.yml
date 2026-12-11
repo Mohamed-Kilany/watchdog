@@ -8,16 +8,20 @@ version: 2
 #   low. Security updates are grouped separately and triaged first.
 # - A short cooldown keeps fresh releases out of the tree until they have had a
 #   few days of ecosystem exposure; security updates are exempt by design.
+#   `semver-*-days` is only valid for ecosystems with SemVer versioning, so the
+#   github-actions and gradle entries use `default-days` only.
 # - Cargo, npm (ui/) and Gradle (android/) are the same three package
 #   ecosystems the CI gate builds.
+#
+# TEMPORARY: every ecosystem runs daily at 15:30 UTC until the first update PRs
+# land, then the Monday 06:00 UTC weekly schedule is restored.
 updates:
   - package-ecosystem: github-actions
     directory: /
     target-branch: master
     schedule:
-      interval: weekly
-      day: monday
-      time: "06:00"
+      interval: daily
+      time: "15:30"
       timezone: Etc/UTC
     open-pull-requests-limit: 10
     rebase-strategy: auto
@@ -29,7 +33,6 @@ updates:
       prefix: "chore(deps)"
     cooldown:
       default-days: 3
-      semver-major-days: 14
     groups:
       actions-security:
         applies-to: security-updates
@@ -47,9 +50,8 @@ updates:
     directory: /
     target-branch: master
     schedule:
-      interval: weekly
-      day: friday
-      time: "14:30"
+      interval: daily
+      time: "15:30"
       timezone: Etc/UTC
     open-pull-requests-limit: 10
     rebase-strategy: auto
@@ -79,9 +81,8 @@ updates:
     directory: /ui
     target-branch: master
     schedule:
-      interval: weekly
-      day: monday
-      time: "06:00"
+      interval: daily
+      time: "15:30"
       timezone: Etc/UTC
     open-pull-requests-limit: 10
     rebase-strategy: auto
@@ -112,9 +113,8 @@ updates:
     directory: /android
     target-branch: master
     schedule:
-      interval: weekly
-      day: monday
-      time: "06:00"
+      interval: daily
+      time: "15:30"
       timezone: Etc/UTC
     open-pull-requests-limit: 10
     rebase-strategy: auto
@@ -126,7 +126,6 @@ updates:
       prefix: "chore(deps)"
     cooldown:
       default-days: 3
-      semver-major-days: 14
     groups:
       gradle-security:
         applies-to: security-updates
