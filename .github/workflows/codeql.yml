@@ -1,10 +1,14 @@
 name: CodeQL
 
-# Pull-request security analysis. Master is advanced only through PRs, and a
-# push run would duplicate every merge, so this workflow is PR-only plus a
-# manual escape hatch. CodeQL supports Rust, JS/TS, Python and GitHub Actions
-# workflows; Kotlin needs a full Gradle build and is covered by ktlint/detekt.
+# Pull-request and default-branch security analysis. PR runs gate merges; the
+# master push run uploads results for the default branch so the Security tab
+# reports alerts instead of "Needs setup". CodeQL supports Rust, JS/TS, Python
+# and GitHub Actions workflows; Kotlin needs a full Gradle build and is covered
+# by ktlint/detekt.
 on:
+  push:
+    branches:
+      - master
   pull_request:
     branches:
       - master
@@ -42,7 +46,7 @@ jobs:
           - language: actions
             build-mode: none
     steps:
-      - name: Check out the pull request
+      - name: Check out the repository
         uses: actions/checkout@v4
 
       - name: rustup (the Rust extractor needs cargo)
