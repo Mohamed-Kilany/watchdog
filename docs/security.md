@@ -60,3 +60,18 @@ means reverse proxy (Caddy/nginx) in front of watchdog.
 
 Security issues: open a private GitHub security advisory on the repository, or email the
 maintainer listed in the repo profile. Do not file public issues for vulnerabilities.
+
+## Code scanning triage
+
+CodeQL (`security-and-quality`) runs on every PR and on pushes to `master`. Alerts are
+fixed in code where practical; false positives are dismissed through the code-scanning API
+with a comment explaining why, so the Security tab stays actionable:
+
+- hard-coded pairing codes and GCM keys in `#[cfg(test)]` are test fixtures, not live
+  credentials;
+- SHA-512 in `crates/adb/src/pairing.rs` is the ADB SPAKE2 password derivation mandated by
+  the protocol, not password storage (a slow password hash cannot be substituted).
+
+Dependabot alerts and security updates stay enabled; version updates run weekly (Monday
+06:00 UTC) and grouped per ecosystem. GitHub Actions are pinned to commit SHAs and kept
+current by the `github-actions` Dependabot entry.

@@ -13,15 +13,17 @@ version: 2
 # - Cargo, npm (ui/) and Gradle (android/) are the same three package
 #   ecosystems the CI gate builds.
 #
-# TEMPORARY: every ecosystem runs daily at 15:30 UTC until the first update PRs
-# land, then the Monday 06:00 UTC weekly schedule is restored.
+# - Dependabot runs weekly on Monday 06:00 UTC. The first rollout used a daily
+#   slot to surface every ecosystem quickly; the weekly cadence is the steady
+#   state. Security updates are event-driven and unaffected by this schedule.
 updates:
   - package-ecosystem: github-actions
     directory: /
     target-branch: master
     schedule:
-      interval: daily
-      time: "15:30"
+      interval: weekly
+      day: monday
+      time: "06:00"
       timezone: Etc/UTC
     open-pull-requests-limit: 10
     rebase-strategy: auto
@@ -50,8 +52,9 @@ updates:
     directory: /
     target-branch: master
     schedule:
-      interval: daily
-      time: "15:30"
+      interval: weekly
+      day: monday
+      time: "06:00"
       timezone: Etc/UTC
     open-pull-requests-limit: 10
     rebase-strategy: auto
@@ -81,8 +84,9 @@ updates:
     directory: /ui
     target-branch: master
     schedule:
-      interval: daily
-      time: "15:30"
+      interval: weekly
+      day: monday
+      time: "06:00"
       timezone: Etc/UTC
     open-pull-requests-limit: 10
     rebase-strategy: auto
@@ -113,8 +117,9 @@ updates:
     directory: /android
     target-branch: master
     schedule:
-      interval: daily
-      time: "15:30"
+      interval: weekly
+      day: monday
+      time: "06:00"
       timezone: Etc/UTC
     open-pull-requests-limit: 10
     rebase-strategy: auto
