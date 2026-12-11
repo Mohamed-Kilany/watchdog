@@ -10,7 +10,7 @@
 | Integration API (7702) | abuse from LAN when `0.0.0.0` | bearer token; CORS off by default; request size limits |
 | MCP server (7701) | destructive tool invocation | destructive tools require explicit `confirm` params; rate limits; image payload caps |
 | Log files | secret leakage | streaming redaction of registered secrets (see `logging.rs`); pairing codes registered when received |
-| Supply chain | compromised dependency | `cargo deny` (advisories + licenses), lockfile committed, minimal deps |
+| Supply chain | compromised dependency | `cargo deny` (advisories + licenses), lockfile committed, minimal deps; GitHub Actions pinned to commit SHAs; CodeQL (`security-and-quality`), Dependabot alerts/updates and dependency review on every PR |
 | Wireless debugging | anyone on LAN pairs | pairing code single-use 6-digit; TLS after pairing; recommend USB or trusted VLAN; disable when idle |
 
 ## Defaults
