@@ -15,10 +15,10 @@
 use std::io::Write;
 use std::path::Path;
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use sha2::{Digest, Sha256};
 
-use crate::connection::{Connection, Stream};
+use crate::connection::Connection;
 use crate::error::{AdbError, Result};
 use crate::transport::Transport;
 
@@ -90,45 +90,71 @@ fn req_cstring(id: &[u8; 4], s: &str) -> Vec<u8> {
     out
 }
 
-async fn read_exact_stream(stream: &mut Stream, buf: &mut [u8]) -> Result<()> {
-    let mut offset = 0;
-    while offset < buf.len() {
-        match stream.inbound.recv().await {
-            Some(chunk) => {
-                let take = (buf.len() - offset).min(chunk.len());
-                buf[offset..offset + take].copy_from_slice(&chunk[..take]);
-                offset += take;
-                if take < chunk.len() {
-                    return Err(AdbError::Protocol(
-                        "sync chunk larger than the buffer we asked to fill".into(),
-                    ));
-                }
-            }
-            None => return Err(AdbError::StreamClosed),
+/// Buffered reader over the stream's inbound transport chunks.
+///
+/// The ADB transport delivers arbitrary-sized chunks: adbd commonly writes a
+/// sync header (`DATA` + length) and the first file bytes in one write. The
+/// reader therefore keeps any bytes past the current field in `buffered` for
+/// the next read instead of rejecting oversized chunks.
+struct SyncReader<'a> {
+    inbound: &'a mut tokio::sync::mpsc::Receiver<Bytes>,
+    buffered: BytesMut,
+}
+
+impl<'a> SyncReader<'a> {
+    fn new(inbound: &'a mut tokio::sync::mpsc::Receiver<Bytes>) -> Self {
+        Self {
+            inbound,
+            buffered: BytesMut::new(),
         }
     }
-    Ok(())
-}
 
-async fn read_id(stream: &mut Stream) -> Result<[u8; 4]> {
-    let mut buf = [0u8; 4];
-    read_exact_stream(stream, &mut buf).await?;
-    Ok(buf)
-}
+    async fn read_exact(&mut self, buf: &mut [u8]) -> Result<()> {
+        let mut offset = 0;
 
-async fn read_u32(stream: &mut Stream) -> Result<u32> {
-    let mut buf = [0u8; 4];
-    read_exact_stream(stream, &mut buf).await?;
-    Ok(u32::from_le_bytes(buf))
-}
+        // Satisfy the read from leftovers before waiting for the transport.
+        if !self.buffered.is_empty() {
+            let take = buf.len().min(self.buffered.len());
+            buf[..take].copy_from_slice(&self.buffered.split_to(take));
+            offset += take;
+        }
 
-/// Read a FAIL body of `len` bytes and produce an error.
-async fn read_fail(stream: &mut Stream, len: u32) -> AdbError {
-    let mut msg = vec![0u8; len as usize];
-    if read_exact_stream(stream, &mut msg).await.is_err() {
-        return AdbError::Protocol("sync FAIL with unreadable message".into());
+        while offset < buf.len() {
+            match self.inbound.recv().await {
+                Some(chunk) => {
+                    let take = (buf.len() - offset).min(chunk.len());
+                    buf[offset..offset + take].copy_from_slice(&chunk[..take]);
+                    offset += take;
+                    if take < chunk.len() {
+                        self.buffered.extend_from_slice(&chunk[take..]);
+                    }
+                }
+                None => return Err(AdbError::StreamClosed),
+            }
+        }
+        Ok(())
     }
-    AdbError::Protocol(format!("sync FAIL: {}", String::from_utf8_lossy(&msg)))
+
+    async fn read_id(&mut self) -> Result<[u8; 4]> {
+        let mut buf = [0u8; 4];
+        self.read_exact(&mut buf).await?;
+        Ok(buf)
+    }
+
+    async fn read_u32(&mut self) -> Result<u32> {
+        let mut buf = [0u8; 4];
+        self.read_exact(&mut buf).await?;
+        Ok(u32::from_le_bytes(buf))
+    }
+
+    /// Read a FAIL body of `len` bytes and produce an error.
+    async fn read_fail(&mut self, len: u32) -> AdbError {
+        let mut msg = vec![0u8; len as usize];
+        if self.read_exact(&mut msg).await.is_err() {
+            return AdbError::Protocol("sync FAIL with unreadable message".into());
+        }
+        AdbError::Protocol(format!("sync FAIL: {}", String::from_utf8_lossy(&msg)))
+    }
 }
 
 /// `STAT <path>` — metadata for one file.
@@ -140,17 +166,18 @@ pub async fn stat<T: Transport + 'static>(
     stream
         .write(Bytes::from(req_cstring(id::STAT, path)))
         .await?;
-    let rid = read_id(&mut stream).await?;
+    let mut reader = SyncReader::new(&mut stream.inbound);
+    let rid = reader.read_id().await?;
     match &rid {
         x if x == id::STAT => {
-            let mode = read_u32(&mut stream).await?;
-            let size = u64::from(read_u32(&mut stream).await?);
-            let mtime = read_u32(&mut stream).await?;
+            let mode = reader.read_u32().await?;
+            let size = u64::from(reader.read_u32().await?);
+            let mtime = reader.read_u32().await?;
             Ok(SyncStat { mode, size, mtime })
         }
         x if x == id::FAIL => {
-            let len = read_u32(&mut stream).await?;
-            Err(read_fail(&mut stream, len).await)
+            let len = reader.read_u32().await?;
+            Err(reader.read_fail(len).await)
         }
         other => Err(AdbError::Protocol(format!(
             "expected STAT reply, got {:?}",
@@ -168,22 +195,23 @@ pub async fn list<T: Transport + 'static>(
     stream
         .write(Bytes::from(req_cstring(id::LIST, path)))
         .await?;
+    let mut reader = SyncReader::new(&mut stream.inbound);
     let mut out = Vec::new();
     loop {
-        let rid = read_id(&mut stream).await?;
+        let rid = reader.read_id().await?;
         match &rid {
             x if x == id::DENT => {
-                let mode = read_u32(&mut stream).await?;
-                let size = u64::from(read_u32(&mut stream).await?);
-                let mtime = read_u32(&mut stream).await?;
-                let name_len = read_u32(&mut stream).await? as usize;
+                let mode = reader.read_u32().await?;
+                let size = u64::from(reader.read_u32().await?);
+                let mtime = reader.read_u32().await?;
+                let name_len = reader.read_u32().await? as usize;
                 if name_len > 8192 {
                     return Err(AdbError::Protocol(format!(
                         "LIST entry name too long ({name_len})"
                     )));
                 }
                 let mut name = vec![0u8; name_len];
-                read_exact_stream(&mut stream, &mut name).await?;
+                reader.read_exact(&mut name).await?;
                 out.push(SyncEntry {
                     name: String::from_utf8_lossy(&name).into_owned(),
                     mode,
@@ -193,8 +221,8 @@ pub async fn list<T: Transport + 'static>(
             }
             x if x == id::DONE => break,
             x if x == id::FAIL => {
-                let len = read_u32(&mut stream).await?;
-                return Err(read_fail(&mut stream, len).await);
+                let len = reader.read_u32().await?;
+                return Err(reader.read_fail(len).await);
             }
             other => {
                 return Err(AdbError::Protocol(format!(
@@ -241,21 +269,22 @@ pub async fn pull<T: Transport + 'static>(
     stream
         .write(Bytes::from(req_cstring(id::RECV, remote_path)))
         .await?;
+    let mut reader = SyncReader::new(&mut stream.inbound);
 
     let mut file = std::fs::File::create(&part_path)?;
     let mut hasher = Sha256::new();
     let mut total: u64 = 0;
 
     loop {
-        let rid = read_id(&mut stream).await?;
+        let rid = reader.read_id().await?;
         match &rid {
             x if x == id::DATA => {
-                let len = read_u32(&mut stream).await? as usize;
+                let len = reader.read_u32().await? as usize;
                 if len > SYNC_DATA_MAX {
                     return Err(AdbError::Protocol(format!("DATA chunk too large ({len})")));
                 }
                 let mut chunk = vec![0u8; len];
-                read_exact_stream(&mut stream, &mut chunk).await?;
+                reader.read_exact(&mut chunk).await?;
                 file.write_all(&chunk)?;
                 hasher.update(&chunk);
                 total += len as u64;
@@ -264,14 +293,14 @@ pub async fn pull<T: Transport + 'static>(
                 }
             }
             x if x == id::DONE => {
-                let _ = read_u32(&mut stream).await?; // ignored per spec
+                let _ = reader.read_u32().await?; // ignored per spec
                 break;
             }
             x if x == id::FAIL => {
-                let len = read_u32(&mut stream).await?;
+                let len = reader.read_u32().await?;
                 drop(file);
                 let _ = std::fs::remove_file(&part_path);
-                return Err(read_fail(&mut stream, len).await);
+                return Err(reader.read_fail(len).await);
             }
             other => {
                 return Err(AdbError::Protocol(format!(
@@ -335,19 +364,86 @@ pub async fn push<T: Transport + 'static>(
     done.extend_from_slice(&mtime.to_le_bytes());
     stream.write(Bytes::from(done)).await?;
 
-    let rid = read_id(&mut stream).await?;
+    let mut reader = SyncReader::new(&mut stream.inbound);
+    let rid = reader.read_id().await?;
     match &rid {
         x if x == id::OKAY => {
-            let _ = read_u32(&mut stream).await?; // ignored
+            let _ = reader.read_u32().await?; // ignored
             Ok(sent)
         }
         x if x == id::FAIL => {
-            let len = read_u32(&mut stream).await?;
-            Err(read_fail(&mut stream, len).await)
+            let len = reader.read_u32().await?;
+            Err(reader.read_fail(len).await)
         }
         other => Err(AdbError::Protocol(format!(
             "unexpected SEND reply {:?}",
             String::from_utf8_lossy(other)
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::sync::mpsc;
+
+    #[tokio::test]
+    async fn one_chunk_carries_multiple_sync_fields() {
+        let (tx, mut rx) = mpsc::channel(2);
+        let mut reply = Vec::new();
+        reply.extend_from_slice(id::DATA);
+        reply.extend_from_slice(&6u32.to_le_bytes());
+        reply.extend_from_slice(b"abcdef");
+        reply.extend_from_slice(id::DONE);
+        reply.extend_from_slice(&0u32.to_le_bytes());
+        tx.send(Bytes::from(reply)).await.expect("send chunk");
+        drop(tx);
+
+        let mut reader = SyncReader::new(&mut rx);
+        assert_eq!(reader.read_id().await.expect("DATA"), *id::DATA);
+        assert_eq!(reader.read_u32().await.expect("length"), 6);
+        let mut body = [0u8; 6];
+        reader.read_exact(&mut body).await.expect("payload");
+        assert_eq!(&body, b"abcdef");
+        assert_eq!(reader.read_id().await.expect("DONE"), *id::DONE);
+        assert_eq!(reader.read_u32().await.expect("ignored"), 0);
+    }
+
+    #[tokio::test]
+    async fn fields_may_span_transport_chunks() {
+        let (tx, mut rx) = mpsc::channel(4);
+        for part in [
+            &b"DA"[..],
+            &b"TA\x06\x00"[..],
+            &b"\x00\x00abc"[..],
+            &b"defDONE\x00\x00\x00\x00"[..],
+        ] {
+            tx.send(Bytes::copy_from_slice(part))
+                .await
+                .expect("send chunk");
+        }
+        drop(tx);
+
+        let mut reader = SyncReader::new(&mut rx);
+        assert_eq!(reader.read_id().await.expect("DATA"), *id::DATA);
+        assert_eq!(reader.read_u32().await.expect("length"), 6);
+        let mut body = [0u8; 6];
+        reader.read_exact(&mut body).await.expect("payload");
+        assert_eq!(&body, b"abcdef");
+        assert_eq!(reader.read_id().await.expect("DONE"), *id::DONE);
+        assert_eq!(reader.read_u32().await.expect("ignored"), 0);
+    }
+
+    #[tokio::test]
+    async fn closed_stream_is_reported() {
+        let (tx, mut rx) = mpsc::channel::<Bytes>(1);
+        drop(tx);
+        let mut reader = SyncReader::new(&mut rx);
+        let mut buf = [0u8; 4];
+        let err = reader
+            .read_exact(&mut buf)
+            .await
+            .expect_err("closed stream");
+        assert!(matches!(err, AdbError::StreamClosed), "got {err:?}");
     }
 }
