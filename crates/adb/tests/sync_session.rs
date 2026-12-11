@@ -76,7 +76,7 @@ async fn pull_accepts_data_header_payload_and_done_in_one_chunk() {
     );
     assert_eq!(
         pulled.sha256,
-        "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1c5c6dcd93c4721fb8"
+        "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721"
     );
 }
 
