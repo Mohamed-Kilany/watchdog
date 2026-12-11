@@ -21,15 +21,25 @@ noted; transitive closures are checked by cargo-deny including license *exceptio
 ## ffmpeg (bundled, M7)
 
 - The host **embeds** per-OS/arch ffmpeg+ffprobe binaries; nothing downloads at user runtime.
-- Builds are LGPL-configured (`--enable-version3 --disable-gpl` or distro LGPL builds when
-  their configuration is compatible); **no** GPL-only components (libx264/libx265 are
-  excluded or dynamically linked only where legally compatible — final linkage documented
-  here when the M7-T02 recipe lands).
-- Rebuild recipe + exact configure flags live in `docs/ffmpeg-build.md` (M7).
-- Corresponding source offer: the recipe references the exact upstream tarballs and the
-  LGPL texts are shipped alongside (`licenses/ffmpeg/` in the release archives).
-- Trademark: ffmpeg is a trademark of Fabrice Bellard; we distribute unmodified builds or
-  builds with documented modifications.
+- Pinned version: **FFmpeg 8.1.4**, built from
+  <https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz>
+  (SHA-256 `8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac`).
+- License: **LGPL-2.1-or-later**. Builds use `--disable-gpl --disable-nonfree` and
+  `--disable-autodetect`, so no GPL-only components (libx264/libx265) or other
+  external codec libraries are linked. The binaries statically link the FFmpeg
+  libraries.
+- Rebuild recipe and exact configure flags: [ffmpeg-build.md](ffmpeg-build.md). The
+  recipe is in `scripts/ffmpeg/build.sh`; CI produces `ffmpeg-<target>.zip` for each
+  release target.
+- Corresponding source: the pinned tarball above plus this repository's recipe. The
+  LGPL-2.1 text (`COPYING.LGPLv2.1`) is packaged in every archive as `LICENSE.txt` and
+  extracted to the tools directory; the archive's `README.txt` states the source URL
+  and checksum.
+- LGPL relinking: watchdog is open source, and running the documented recipe against
+  the pinned tarball rebuilds the tools from source; no proprietary component is
+  combined with the FFmpeg libraries.
+- Trademark: ffmpeg is a trademark of Fabrice Bellard; the builds are unmodified
+  upstream code configured as documented above.
 
 ## Android app
 

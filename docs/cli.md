@@ -29,9 +29,15 @@ Print host version, protocol version, embedded-APK version and embedded-UI file 
 
 ### `watchdog doctor`
 Print OS/arch, host/protocol versions, resolved config path, per-directory
-create+write probes (config, keys, presets, media, db, logs, cache, tools, tmp), port availability
-probe (ui/mcp/api), ffmpeg status and the LAN-exposure/token warnings. Exits non-zero if
-any required path is unusable.
+create+write probes (config, keys, presets, media, reports, db, logs, cache, tools, tmp),
+port availability probe (ui/mcp/api), LAN-exposure/token warnings, and the
+bundled ffmpeg status: origin (embedded/config-override/environment/PATH),
+bundle version and target, binary paths, the first `ffmpeg -version` line and
+whether all filters required by the analyzers are present. Exits non-zero if
+any required path is unusable or the ffmpeg tools are missing/incomplete.
+With no ffmpeg installed on the machine, a release host still reports
+`origin     embedded` because it extracts the verified archive shipped inside
+the binary.
 
 ### `watchdog config <subcommand>`
 - `show` — effective config with the source of each key; token redacted; LAN warning.
