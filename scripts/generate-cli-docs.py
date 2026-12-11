@@ -96,7 +96,11 @@ def main():
     content = "".join(parts)
     target = os.path.join(ROOT, "docs", "cli.md")
     if args.check:
-        current = open(target, encoding="utf-8").read() if os.path.exists(target) else ""
+        if os.path.exists(target):
+            with open(target, encoding="utf-8") as handle:
+                current = handle.read()
+        else:
+            current = ""
         if current != content:
             print("docs/cli-raw.md is stale; run scripts/generate-cli-docs.py", file=sys.stderr)
             return 1

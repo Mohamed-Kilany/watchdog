@@ -130,7 +130,8 @@ def sha256sums():
             if name == "SHA256SUMS":
                 continue
             path = os.path.join(dirpath, name)
-            digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
+            with open(path, "rb") as handle:
+                digest = hashlib.sha256(handle.read()).hexdigest()
             lines.append(f"{digest}  {os.path.relpath(path, FIXTURES)}")
     with open(os.path.join(FIXTURES, "SHA256SUMS"), "w", encoding="utf-8", newline="\n") as handle:
         handle.write("\n".join(sorted(lines)) + "\n")
