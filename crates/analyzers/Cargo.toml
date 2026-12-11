@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "watchdog-analyzers"
 description = "Pluggable analyzer engine: native image analyzers, ffmpeg wrapper, OTT rollup."
 version.workspace = true
@@ -14,7 +14,7 @@ hex = "0.4"
 jsonschema.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "0.10"
+sha2 = "0.11"
 thiserror.workspace = true
 time.workspace = true
 tracing.workspace = true

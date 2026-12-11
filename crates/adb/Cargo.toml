@@ -20,7 +20,7 @@ rustls = { version = "0.23", features = ["tls12", "std", "ring"] }
 rustls-pemfile = "2.2"
 tokio-rustls = "0.26"
 sha1 = "0.10"
-sha2 = "0.10"
+sha2 = "0.11"
 base64 = "0.22"
 hex = "0.4"
 aes-gcm = "0.10"
