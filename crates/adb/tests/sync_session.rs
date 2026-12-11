@@ -4,6 +4,7 @@
 //! and the next header into a single transport write. The pull reader must
 //! buffer the remainder instead of failing with "chunk larger than buffer".
 
+use bytes::Bytes;
 use std::time::Duration;
 
 use watchdog_adb::connection::Connection;
@@ -49,7 +50,7 @@ async fn pull_accepts_data_header_payload_and_done_in_one_chunk() {
             Command::Wrte,
             REMOTE_ID,
             LOCAL_ID,
-            sync_reply.as_slice(),
+            Bytes::copy_from_slice(&sync_reply),
         ))
         .block_after_script();
 
@@ -96,7 +97,7 @@ async fn stat_accepts_reply_fields_in_one_chunk() {
             Command::Wrte,
             REMOTE_ID,
             LOCAL_ID,
-            reply.as_slice(),
+            Bytes::copy_from_slice(&reply),
         ))
         .block_after_script();
 
