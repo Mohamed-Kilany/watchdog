@@ -24,9 +24,47 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Documentation-only pull requests (README, docs/, AGENTS.md, TASK.md) skip the
+  # expensive code jobs; the aggregate `all checks` gate still runs and stays green.
+  # Push and manual runs always exercise everything.
+  changes:
+    name: detect code changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: detect code changes
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only "$BASE_SHA...HEAD")"
+          printf '%s\n' "$changed"
+          if printf '%s\n' "$changed" \
+            | grep -Ev '^(docs/|README\.md$|AGENTS\.md$|CHANGELOG\.md$|TASK\.md$)' \
+            | grep -q .; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   fmt:
     name: rustfmt
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - name: rustup (installs pinned toolchain from rust-toolchain.toml)
@@ -35,7 +73,10 @@ jobs:
 
   clippy:
     name: clippy (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -49,7 +90,10 @@ jobs:
 
   test:
     name: cargo test (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -63,7 +107,10 @@ jobs:
 
   deny:
     name: cargo-deny (licenses, advisories)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: rustup (pinned toolchain)
@@ -76,6 +123,7 @@ jobs:
   docs-link-check:
     name: docs link check
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -85,7 +133,10 @@ jobs:
 
   fixtures:
     name: test fixtures (verify)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: ensure ffmpeg is available
@@ -100,7 +151,10 @@ jobs:
 
   isolation:
     name: isolation (no system adb, foreign server on 5037)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: rustup (pinned toolchain)
@@ -138,7 +192,10 @@ jobs:
 
   android:
     name: android (assembleRelease)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       # Try these Maven Central mirrors before the origin; GitHub-hosted
       # artifact redirects intermittently return 504s from the runners.
@@ -308,6 +365,7 @@ jobs:
     name: android (instrumented, emulator)
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     env:
       WATCHDOG_GRADLE_MIRRORS: "https://repo.huaweicloud.com/repository/maven/,https://maven.aliyun.com/repository/public/"
     steps:
@@ -387,8 +445,10 @@ jobs:
 
   host-windows:
     name: host (windows release, embedded APK + UI)
-    needs: [android, web]
+    needs: [changes, android, web]
+    if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -451,8 +511,10 @@ jobs:
 
   web:
     name: web (build, bundle budget, Playwright)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: ui
@@ -464,6 +526,8 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - run: npm ci
+      - name: audit dependencies (high and critical block)
+        run: npm audit --audit-level=high
       - run: npm run typecheck
       - run: npm run build
       - run: npm run check:bundle
@@ -487,9 +551,10 @@ jobs:
   # `web` job, so the suite exercises the same files shipped to users.
   e2e:
     name: e2e (host + mock device)
-    needs: [web]
+    needs: [changes, web]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: ui
@@ -526,7 +591,26 @@ jobs:
 
   gate:
     name: all checks
-    needs: [fmt, clippy, test, deny, docs-link-check, fixtures, isolation, android, host-windows, web, e2e]
+    needs: [changes, fmt, clippy, test, deny, docs-link-check, fixtures, isolation, android, host-windows, web, e2e]
+    # Runs even when the path filter skips the code jobs, so the single required
+    # status check is always reported. Skipped jobs are allowed; anything that
+    # failed or was cancelled fails this aggregate.
+    if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - run: echo "All required checks passed."
+      - name: verify required jobs
+        shell: bash
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$NEEDS" | jq .
+          bad="$(printf '%s\n' "$NEEDS" | jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key): \(.value.result)"')"
+          if [ -n "$bad" ]; then
+            echo "required jobs did not succeed:" >&2
+            printf '%s\n' "$bad" >&2
+            exit 1
+          fi
+          echo "code changes: $(printf '%s\n' "$NEEDS" | jq -r '.changes.outputs.code')"
+          echo "All required checks passed."

@@ -1,0 +1,3 @@
+# Sole maintainer. Keeps review routing for Dependabot PRs (the dependabot.yml
+# `reviewers` key is deprecated in favour of CODEOWNERS).
+* @Mohamed-Kilany
