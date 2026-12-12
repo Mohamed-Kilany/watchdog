@@ -360,16 +360,18 @@ fn build_client_config(cert_der: &[u8], key_der: &[u8]) -> Result<ClientConfig> 
     let cert_chain = vec![CertificateDer::from(cert_der.to_vec())];
     let key = PrivateKeyDer::try_from(key_der.to_vec())
         .map_err(|e| AdbError::Protocol(format!("STLS: invalid private key DER: {e}")))?;
-    // Both rustls providers (ring via this crate, aws-lc-rs via tokio-rustls
-    // defaults) are compiled in, so `ClientConfig::builder()` would panic:
-    // select the ring provider explicitly.
-    let mut config =
-        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .map_err(|e| AdbError::Protocol(format!("STLS: TLS versions: {e}")))?
-            .with_root_certificates(rustls::RootCertStore::empty())
-            .with_client_auth_cert(cert_chain, key)
-            .map_err(|e| AdbError::Protocol(format!("STLS: client auth cert: {e}")))?;
+    // Select the AWS-LC provider explicitly: tokio-rustls compiles it in by
+    // default, it is the provider rustls recommends (ring is deprecated for
+    // lacking post-quantum key exchange) and AWS-LC derives from BoringSSL,
+    // which is what the device's ADB daemon uses.
+    let mut config = ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|e| AdbError::Protocol(format!("STLS: TLS versions: {e}")))?
+    .with_root_certificates(rustls::RootCertStore::empty())
+    .with_client_auth_cert(cert_chain, key)
+    .map_err(|e| AdbError::Protocol(format!("STLS: client auth cert: {e}")))?;
     config
         .dangerous()
         .set_certificate_verifier(Arc::new(AllowAnyVerifier));
