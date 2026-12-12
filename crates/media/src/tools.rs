@@ -33,7 +33,6 @@ pub const REQUIRED_FILTERS: &[&str] = &[
     "blackdetect",
     "ebur128",
     "freezedetect",
-    "mpdecimate",
     "psnr",
     "scdet",
     "signalstats",

@@ -81,7 +81,7 @@ configure_flags() {
         --enable-decoder=aac,ac3,alac,av1,dca,eac3,flac,h264,hevc,mjpeg,mp3,mpeg2video,mpeg4,opus,pcm_f32le,pcm_s16le,pcm_s24le,png,rawvideo,truehd,vorbis,vp8,vp9
         --enable-parser=aac,aac_latm,ac3,av1,dca,flac,h263,h264,hevc,mjpeg,mpegaudio,mpeg4video,mpegvideo,opus,png,vorbis,vp8,vp9
         --enable-bsf=aac_adtstoasc,extract_extradata,h264_mp4toannexb,hevc_mp4toannexb
-        --enable-filter=amix,anull,anullsrc,aresample,asetpts,astats,atrim,blackdetect,blackframe,blend,crop,ebur128,format,fps,freezedetect,metadata,mpdecimate,overlay,pad,psnr,scale,scdet,select,setdar,setsar,setpts,showinfo,signalstats,silencedetect,split,ssim,tblend,thumbnail,tile,transpose,trim,volumedetect
+        --enable-filter=amix,anull,anullsrc,aresample,asetpts,astats,atrim,blackdetect,blend,crop,ebur128,format,fps,freezedetect,metadata,overlay,pad,psnr,scale,scdet,select,setdar,setsar,setpts,showinfo,signalstats,silencedetect,split,ssim,tblend,thumbnail,tile,transpose,trim,volumedetect
         --enable-encoder=aac,mjpeg,mpeg4,pcm_s16le,png,rawvideo
         --enable-muxer=flac,image2,matroska,mp4,mpegts,mov,null,ogg,rawvideo,segment,wav,webm
     )
@@ -128,7 +128,7 @@ echo "verifying the built tools"
 "$FFPROBE_BIN" -hide_banner -version | head -n 1
 
 filters="$("$FFMPEG_BIN" -hide_banner -filters 2>&1)"
-for filter in blackdetect freezedetect silencedetect ebur128 signalstats scdet psnr ssim mpdecimate; do
+for filter in blackdetect freezedetect silencedetect ebur128 signalstats scdet psnr ssim; do
     if ! grep -Eq "[[:space:]]${filter}[[:space:]]" <<<"$filters"; then
         echo "missing required filter: $filter" >&2
         exit 1

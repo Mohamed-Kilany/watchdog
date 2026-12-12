@@ -36,7 +36,7 @@ analyzers. Everything else is excluded by `--disable-everything`.
 | Demuxers | AAC (ADTS), AVI, concat, FLAC, FLV, image2, Matroska/WebM, MP3, MPEG-PS, MPEG-TS, raw MPEG video, QuickTime/MP4, Ogg, rawvideo, WAV |
 | Video decoders | AV1, H.264, HEVC, MPEG-2, MPEG-4 Part 2, MJPEG, PNG, VP8, VP9, rawvideo |
 | Audio decoders | AAC, AC-3, ALAC, DCA/DTS, E-AC-3, FLAC, MP3, Opus, PCM (s16/s24/f32), TrueHD, Vorbis |
-| Filters | `blackdetect`, `blackframe`, `freezedetect`, `silencedetect`, `ebur128`, `signalstats`, `scdet`, `psnr`, `ssim`, `mpdecimate`, `blend`, `tblend`, `thumbnail`, `tile`, `scale`, `format`, `fps`, `select`, `setpts`, `trim`, `crop`, `transpose`, `showinfo`, `metadata`, `astats`, `volumedetect`, `amix`, `aresample`, `anull`, `anullsrc`, `split`, `overlay`, `pad`, `setdar`, `setsar` |
+| Filters | `blackdetect`, `freezedetect`, `silencedetect`, `ebur128`, `signalstats`, `scdet`, `psnr`, `ssim`, `blend`, `tblend`, `thumbnail`, `tile`, `scale`, `format`, `fps`, `select`, `setpts`, `trim`, `crop`, `transpose`, `showinfo`, `metadata`, `astats`, `volumedetect`, `amix`, `aresample`, `anull`, `anullsrc`, `split`, `overlay`, `pad`, `setdar`, `setsar` |
 | Muxers | `null`, image2, WAV, FLAC, Ogg, Matroska, WebM, Mov, MP4, MPEG-TS, rawvideo, segment |
 | Encoders | MJPEG, PNG, MPEG-4, AAC, PCM s16, rawvideo (evidence thumbnails/clips) |
 | Bitstream filters | `aac_adtstoasc`, `extract_extradata`, `h264_mp4toannexb`, `hevc_mp4toannexb` |
@@ -44,7 +44,10 @@ analyzers. Everything else is excluded by `--disable-everything`.
 
 Not built: network protocols, capture devices, GPL libs, `libvmaf` (documented
 as unavailable in [analysis.md](analysis.md)), hardware acceleration, text
-rendering.
+rendering. FFmpeg marks `blackframe` and `mpdecimate` as GPL-only (their
+configure entries require `--enable-gpl`), so the LGPL bundle omits them;
+duplicate-frame detection uses `scdet`, `freezedetect` and native frame hashing
+instead.
 
 ## Building
 
