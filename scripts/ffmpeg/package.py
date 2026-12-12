@@ -87,8 +87,6 @@ def main():
     license_path = os.path.join(args.source, "COPYING.LGPLv2.1")
     if not os.path.isfile(license_path):
         sys.exit(f"license text not found: {license_path}")
-    with open(license_path, encoding="utf-8") as handle:
-        license_text = handle.read()
 
     readme = (
         f"watchdog bundled FFmpeg {args.version} ({args.target})\n"
