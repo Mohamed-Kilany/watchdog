@@ -189,7 +189,8 @@ mod tests {
         assert_eq!(registry.accepting(InputKind::Video).len(), 2);
         assert_eq!(registry.accepting(InputKind::Audio).len(), 2);
         assert_eq!(registry.accepting(InputKind::Any).len(), 1);
-        assert_eq!(registry.accepting(InputKind::Image).len(), 0);
+        // file_checksum accepts anything, including images.
+        assert_eq!(registry.accepting(InputKind::Image).len(), 1);
     }
 
     #[test]

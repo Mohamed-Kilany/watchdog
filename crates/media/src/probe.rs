@@ -172,9 +172,11 @@ impl MediaProbe {
                 .frame_rate
                 .map(|fps| format!(" @ {fps:.2} fps"))
                 .unwrap_or_default();
-            let rotation = (video.rotation_degrees % 360 != 0)
-                .then(|| format!(" (rotation {} deg)", video.rotation_degrees))
-                .unwrap_or_default();
+            let rotation = if video.rotation_degrees % 360 != 0 {
+                format!(" (rotation {} deg)", video.rotation_degrees)
+            } else {
+                String::new()
+            };
             parts.push(format!("{codec}{size}{fps}{rotation}"));
         }
         if let Some(audio) = self.audio_streams.first() {
@@ -324,12 +326,20 @@ fn parse_rational(text: &str) -> Option<f64> {
     let (numerator, denominator) = text.split_once('/')?;
     let numerator: f64 = numerator.trim().parse().ok()?;
     let denominator: f64 = denominator.trim().parse().ok()?;
-    (numerator > 0.0 && denominator > 0.0).then(|| numerator / denominator)
+    if numerator > 0.0 && denominator > 0.0 {
+        Some(numerator / denominator)
+    } else {
+        None
+    }
 }
 
 fn seconds_to_ms(value: Option<&Value>) -> Option<u64> {
     let seconds = number(value)?;
-    (seconds.is_finite() && seconds >= 0.0).then(|| (seconds * 1000.0).round() as u64)
+    if seconds.is_finite() && seconds >= 0.0 {
+        Some((seconds * 1000.0).round() as u64)
+    } else {
+        None
+    }
 }
 
 fn number(value: Option<&Value>) -> Option<f64> {
@@ -344,7 +354,11 @@ fn unsigned(value: Option<&Value>) -> Option<u64> {
     match value? {
         Value::Number(number) => number.as_u64().or_else(|| {
             let float = number.as_f64()?;
-            (float.is_finite() && float >= 0.0).then(|| float.round() as u64)
+            if float.is_finite() && float >= 0.0 {
+                Some(float.round() as u64)
+            } else {
+                None
+            }
         }),
         Value::String(text) => text.trim().parse().ok(),
         _ => None,
