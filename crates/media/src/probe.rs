@@ -221,6 +221,7 @@ impl FormatInfo {
 
 impl VideoStream {
     fn from_raw(raw: RawStream) -> Self {
+        let rotation_degrees = rotation_degrees(&raw);
         Self {
             index: raw.index.unwrap_or(0),
             codec: raw.codec_name,
@@ -233,7 +234,7 @@ impl VideoStream {
             duration_ms: seconds_to_ms(raw.duration.as_ref()),
             bit_rate: unsigned(raw.bit_rate.as_ref()),
             frame_count: unsigned(raw.nb_frames.as_ref()),
-            rotation_degrees: rotation_degrees(&raw),
+            rotation_degrees,
             language: raw.tags.and_then(|tags| tags.language),
         }
     }
@@ -520,7 +521,7 @@ mod tests {
         std::fs::write(&input, b"not really a video").expect("write");
         let missing = dir.path().join("no-such-ffprobe");
         let error = probe(&missing, &input).expect_err("must fail");
-        assert_eq!(error.code(), ErrorCode::NotFound);
+        assert_eq!(error.code, ErrorCode::NotFound);
         assert!(error.to_string().contains("cannot run ffprobe"));
     }
 
@@ -528,7 +529,7 @@ mod tests {
     fn missing_input_is_rejected_before_running_ffprobe() {
         let error = probe(Path::new("ffprobe"), Path::new("definitely-missing.mp4"))
             .expect_err("must fail");
-        assert_eq!(error.code(), ErrorCode::NotFound);
+        assert_eq!(error.code, ErrorCode::NotFound);
         assert!(error.to_string().contains("media file not found"));
     }
 }
