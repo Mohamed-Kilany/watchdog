@@ -67,17 +67,22 @@ Camera2 app (`android/`, package `app.watchdog.remote`).
   The two `rsa` 0.9 Marvin Attack alerts were cleared by moving to `rsa` 0.10
   (constant-time `crypto-bigint` arithmetic + PKCS#1 v1.5 implicit rejection); the unused
   `rustls-pemfile` dependency was dropped, so `deny.toml` no longer ignores any advisory.
-- **Next: M7-T02 — bundled ffmpeg/ffprobe** (per-OS/arch LGPL builds in CI, documented
-  reproducible recipe, checksums, embedded/extracted with verification, `watchdog doctor`
-  versions + filters, `docs/licenses.md` notice), then M7-T03 media probe.
+- M7-T02 (bundled ffmpeg/ffprobe) merged as `bdc6b6f` (PR #92): static LGPL FFmpeg 8.1.4
+  for linux x86_64/arm64, macOS arm64 and Windows x86_64, deterministic tar.gz, embedded
+  archive verified then extracted under `<data_dir>/tools/ffmpeg`, and `watchdog doctor`
+  reports versions and filters. Recipe in `docs/ffmpeg-build.md`; verification in
+  `docs/verification/2026-12-12-m7-ffmpeg.md`.
+- **Next: M7-T03 — media probe** (ffprobe wrapper: codec, resolution, fps, duration,
+  bitrate, audio streams, rotation), then M7-T04 black screen analyzer.
 - M5 (capture + media pipeline) is **not implemented**: the real host shows
   `UNSUPPORTED_COMMAND` for capture and the documented "not available yet (M5)" notices
   on Media; Settings/logs/diagnostics host routes also land later (M7/M9).
   `watchdog serve --mock-device` provides temporary in-memory routes for E2E only — never
   treat them as production behavior.
-- Latest verification record: `docs/verification/2026-11-18-m6-ui.md`. Real-device
-  screenshots live in `docs/screenshots/2026-11-18-m6/`; the live camera image is blurred
-  for privacy, the host UI is untouched.
+- Latest verification record: `docs/verification/2026-12-12-m7-ffmpeg.md` (host-only
+  M7-T02 check). The last physical-device record is `docs/verification/2026-11-18-m6-ui.md`;
+  its screenshots live in `docs/screenshots/2026-11-18-m6/`, the live camera image is
+  blurred for privacy and the host UI is untouched.
 - This worktree may be on an old feature branch. Before new work:
   `git fetch origin master` and branch from `origin/master` (check `git log -1 --oneline`),
   not from the previous feature branch.
@@ -157,11 +162,10 @@ Camera2 app (`android/`, package `app.watchdog.remote`).
 
 ## M7 notes (current milestone)
 
-- `crates/analyzers` is an empty skeleton and `crates/host/src/cli/analyze.rs` is a stub.
-  M7-T01 must add the registry, parameter schema validation, cooperative cancellation,
-  progress events, report storage, a published report JSON schema (planned
-  `docs/report-schema.json`), and an HTML renderer, then wire
-  `watchdog analyze run|report|list-analyzers`.
+- M7-T01 (analyzer framework) and M7-T02 (bundled LGPL ffmpeg/ffprobe) are merged.
+  `watchdog-media` owns the tool bundle/doctor path; `watchdog-analyzers` owns the
+  registry, JSON Schema validation, cancellation/progress, report storage and HTML
+  renderer (`watchdog analyze run|report|list-analyzers`).
 - The M5 media store is absent, so analyze a filesystem path now; resolve library media
   ids when M5 lands.
 - Keep `docs/analysis.md`, `docs/cli.md` and `docs/PROGRESS.md` in sync in the same PR.
