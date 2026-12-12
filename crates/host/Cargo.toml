@@ -18,6 +18,7 @@ watchdog-adb.workspace = true
 watchdog-analyzers.workspace = true
 watchdog-core.workspace = true
 watchdog-device.workspace = true
+watchdog-media.workspace = true
 watchdog-presets.workspace = true
 watchdog-protocol.workspace = true
 watchdog-ui-server.workspace = true

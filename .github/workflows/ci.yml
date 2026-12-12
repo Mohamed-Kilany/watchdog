@@ -443,9 +443,83 @@ jobs:
           path: android/app/build/reports/androidTests
           if-no-files-found: ignore
 
+  # Reproducible LGPL FFmpeg builds. The host embeds the archive matching its
+  # platform; the other archives prove the recipe and are release inputs.
+  ffmpeg:
+    name: ffmpeg (${{ matrix.target }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x86_64
+          - os: ubuntu-24.04-arm
+            target: linux-arm64
+          - os: windows-latest
+            target: windows-x86_64
+          - os: macos-latest
+            target: macos-arm64
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: restore cached archive
+        id: cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: target/ffmpeg-dist/${{ matrix.target }}
+          key: ffmpeg-${{ matrix.target }}-8.1.4-${{ hashFiles('scripts/ffmpeg/**') }}
+      - name: install build prerequisites (Linux)
+        if: runner.os == 'Linux' && steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential nasm pkg-config zlib1g-dev
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        if: runner.os == 'Windows' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            base-devel
+            curl
+            make
+            diffutils
+            xz
+            python
+            mingw-w64-x86_64-toolchain
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-zlib
+            mingw-w64-x86_64-nasm
+      - name: build (Windows, MSYS2)
+        if: runner.os == 'Windows' && steps.cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        env:
+          FFMPEG_TARGET: ${{ matrix.target }}
+        run: ./scripts/ffmpeg/build.sh
+      - name: build (Linux and macOS)
+        if: runner.os != 'Windows' && steps.cache.outputs.cache-hit != 'true'
+        env:
+          FFMPEG_TARGET: ${{ matrix.target }}
+        run: bash scripts/ffmpeg/build.sh
+      - name: verify cached archive
+        if: steps.cache.outputs.cache-hit == 'true'
+        shell: bash
+        run: |
+          cd "target/ffmpeg-dist/${{ matrix.target }}"
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ffmpeg-${{ matrix.target }}
+          path: |
+            target/ffmpeg-dist/${{ matrix.target }}/ffmpeg-${{ matrix.target }}.tar.gz
+            target/ffmpeg-dist/${{ matrix.target }}/SHA256SUMS
+          if-no-files-found: error
+
   host-windows:
     name: host (windows release, embedded APK + UI)
-    needs: [changes, android, web]
+    needs: [changes, android, web, ffmpeg]
     if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
@@ -465,25 +539,39 @@ jobs:
       - name: rustup (pinned toolchain)
         run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: read embedded APK metadata
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ffmpeg-windows-x86_64
+          # Download after rust-cache: a partial cache hit cleans target/, which
+          # would delete an archive placed there before the restore.
+          path: target/ffmpeg-dist/windows-x86_64
+      - name: read embedded APK and ffmpeg metadata
         shell: pwsh
         run: |
           $info = Get-Content android/build/apk-info.json | ConvertFrom-Json
           $apk = (Resolve-Path android/app/build/outputs/apk/release/app-release.apk).Path
+          $archive = (Resolve-Path target/ffmpeg-dist/windows-x86_64/ffmpeg-windows-x86_64.tar.gz).Path
+          $sha = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
+          $expected = ((Get-Content target/ffmpeg-dist/windows-x86_64/SHA256SUMS -Raw) -split '\s+')[0]
+          if ($sha -ne $expected) { throw "ffmpeg archive checksum mismatch" }
           @(
             "WATCHDOG_APK=$apk"
             "WATCHDOG_APK_VERSION_NAME=$($info.versionName)"
             "WATCHDOG_APK_VERSION_CODE=$($info.versionCode)"
             "WATCHDOG_APK_SHA256=$($info.sha256)"
             "WATCHDOG_APK_SIGNER_SHA256=$($info.signerSha256)"
+            "WATCHDOG_FFMPEG_ARCHIVE=$archive"
+            "WATCHDOG_FFMPEG_ARCHIVE_SHA256=$sha"
+            "WATCHDOG_FFMPEG_VERSION=8.1.4"
+            "WATCHDOG_FFMPEG_TARGET=windows-x86_64"
           ) | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-      - name: build release host with the embedded APK and UI
+      - name: build release host with the embedded APK, UI and ffmpeg
         run: |
           # Force rust-embed to re-expand now that ui/dist exists; a cached
           # ui-server built without the folder has no include_bytes! dep-info.
           cargo clean -p watchdog-ui-server
           cargo build --locked --release -p watchdog
-      - name: verify embedded APK and UI metadata
+      - name: verify embedded APK, UI and ffmpeg metadata
         shell: pwsh
         run: |
           $out = (& target/release/watchdog.exe version) -join "`n"
@@ -502,6 +590,18 @@ jobs:
           }
           if (-not ($out -match "embedded UI   \d+ files from ui/dist")) {
             throw "embedded UI file count missing from version output"
+          }
+          $env:WATCHDOG_DATA_DIR = Join-Path $env:RUNNER_TEMP "watchdog-doctor"
+          $doctor = (& target/release/watchdog.exe doctor) -join "`n"
+          Write-Output $doctor
+          if (-not $doctor.Contains("origin     embedded")) {
+            throw "doctor did not use the embedded ffmpeg tools"
+          }
+          if (-not $doctor.Contains("bundle     8.1.4 (windows-x86_64)")) {
+            throw "doctor did not report the embedded ffmpeg bundle"
+          }
+          if (-not $doctor.Contains("filters    ok")) {
+            throw "doctor reported missing ffmpeg filters"
           }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -591,7 +691,7 @@ jobs:
 
   gate:
     name: all checks
-    needs: [changes, fmt, clippy, test, deny, docs-link-check, fixtures, isolation, android, host-windows, web, e2e]
+    needs: [changes, fmt, clippy, test, deny, docs-link-check, fixtures, isolation, android, ffmpeg, host-windows, web, e2e]
     # Runs even when the path filter skips the code jobs, so the single required
     # status check is always reported. Skipped jobs are allowed; anything that
     # failed or was cancelled fails this aggregate.

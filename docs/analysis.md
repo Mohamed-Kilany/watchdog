@@ -73,7 +73,7 @@ rejects ids with path separators or other unsafe characters.
 | `loudness` | `ebur128` | `target_lufs`, `true_peak_dbtp` |
 | `scene_changes` | `scdet` / `select=gt(scene,…)` | `threshold` |
 | `signalstats` | `signalstats` | region, per-channel luma/chroma/sat min/max/avg |
-| `duplicate_frames` | `mpdecimate`-style counting | `dup_threshold` |
+| `duplicate_frames` | `scdet`/`select` scene scores + native frame hashing (`mpdecimate` is GPL-only and not bundled) | `dup_threshold` |
 | `effective_fps` | pts deltas + variance | — |
 | `stream_info` | ffprobe (codec, res, fps, duration, audio, rotation) | — |
 | `psnr` / `ssim` / `vmaf` | `psnr`, `ssim`, `vmaf` (only if the bundled build supports it) | reference path, alignment |

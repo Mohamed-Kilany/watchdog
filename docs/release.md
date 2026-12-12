@@ -54,6 +54,17 @@ CI order:
 The `android` job also builds a debug host without the UI artifact; that build reports
 `embedded UI   not embedded` and is not shipped.
 
+## Embedded ffmpeg (M7-T02)
+
+The `ffmpeg` job builds the LGPL ffmpeg/ffprobe pair for `linux-x86_64`,
+`linux-arm64`, `windows-x86_64` and `macos-arm64` (recipe and flags in
+[ffmpeg-build.md](ffmpeg-build.md)). `host-windows` downloads
+`ffmpeg-windows-x86_64`, verifies its `SHA256SUMS`, exports the
+`WATCHDOG_FFMPEG_ARCHIVE*` variables and builds the release host. The job then runs
+`watchdog doctor` and fails unless it reports `origin embedded`, the expected
+bundle version/target and all required filters. Other release targets embed the
+matching archive from the same job matrix.
+
 ## Cutting a release
 
 1. Ensure `master` is green (all CI jobs, all platforms).

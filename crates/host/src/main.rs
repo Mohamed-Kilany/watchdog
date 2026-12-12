@@ -262,7 +262,40 @@ fn doctor(overrides: &ConfigOverrides) -> watchdog_core::Result<()> {
     }
     println!();
 
-    println!("ffmpeg           {}", ffmpeg_status(&cfg));
+    println!("ffmpeg/ffprobe (bundled tools):");
+    let mut tools_ok = false;
+    match watchdog_media::tools::resolve(&cfg.data_dir, cfg.ffmpeg_path.as_deref()) {
+        Ok(tools) => {
+            println!("  origin     {}", tools.origin);
+            if let (Some(version), Some(target)) = (&tools.bundled_version, &tools.bundled_target) {
+                println!("  bundle     {version} ({target})");
+            }
+            println!("  ffmpeg     {}", tools.ffmpeg.display());
+            println!("  ffprobe    {}", tools.ffprobe.display());
+            match tools.ffmpeg_version() {
+                Ok(line) => println!("  version    {line}"),
+                Err(err) => println!("  version    FAILED — {}", err.message),
+            }
+            match tools.missing_required_filters() {
+                Ok(missing) if missing.is_empty() => {
+                    tools_ok = true;
+                    println!(
+                        "  filters    ok ({})",
+                        watchdog_media::tools::REQUIRED_FILTERS.join(", ")
+                    );
+                }
+                Ok(missing) => println!("  filters    MISSING {}", missing.join(", ")),
+                Err(err) => println!("  filters    ERROR {}", err.message),
+            }
+        }
+        Err(err) => {
+            println!("  MISSING    {}", err.message);
+            if let Some(hint) = &err.hint {
+                println!("             hint: {hint}");
+            }
+        }
+    }
+    println!();
     println!(
         "system adb       not used (watchdog ships its own native ADB; see docs/device-setup.md)"
     );
@@ -273,13 +306,11 @@ fn doctor(overrides: &ConfigOverrides) -> watchdog_core::Result<()> {
             format!("{failures} path(s) are not writable; see output above"),
         ));
     }
-    Ok(())
-}
-
-fn ffmpeg_status(cfg: &Config) -> String {
-    if let Some(path) = &cfg.ffmpeg_path {
-        return format!("debug override {}", path.display());
+    if !tools_ok {
+        return Err(WatchdogError::new(
+            ErrorCode::NotFound,
+            "ffmpeg/ffprobe are missing or incomplete; see the ffmpeg section above",
+        ));
     }
-    "not embedded yet (bundles in M7; here only the debug-only ffmpeg_path override is honored)"
-        .to_string()
+    Ok(())
 }
