@@ -38,7 +38,7 @@ analyzers. Everything else is excluded by `--disable-everything`.
 | Audio decoders | AAC, AC-3, ALAC, DCA/DTS, E-AC-3, FLAC, MP3, Opus, PCM (s16/s24/f32), TrueHD, Vorbis |
 | Filters | `blackdetect`, `freezedetect`, `silencedetect`, `ebur128`, `signalstats`, `scdet`, `psnr`, `ssim`, `blend`, `tblend`, `thumbnail`, `tile`, `scale`, `format`, `fps`, `select`, `setpts`, `trim`, `crop`, `transpose`, `showinfo`, `metadata`, `astats`, `volumedetect`, `amix`, `aresample`, `anull`, `anullsrc`, `split`, `overlay`, `pad`, `setdar`, `setsar` |
 | Muxers | `null`, image2, WAV, FLAC, Ogg, Matroska, WebM, Mov, MP4, MPEG-TS, rawvideo, segment |
-| Encoders | MJPEG, PNG, MPEG-4, AAC, PCM s16, rawvideo (evidence thumbnails/clips) |
+| Encoders | MJPEG, PNG, MPEG-4, AAC, PCM s16, rawvideo, `wrapped_avframe` (evidence thumbnails/clips and `-f null` analyzer runs) |
 | Bitstream filters | `aac_adtstoasc`, `extract_extradata`, `h264_mp4toannexb`, `hevc_mp4toannexb` |
 | Protocols | `file`, `pipe` (network is disabled) |
 

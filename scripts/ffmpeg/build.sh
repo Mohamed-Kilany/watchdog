@@ -82,7 +82,7 @@ configure_flags() {
         --enable-parser=aac,aac_latm,ac3,av1,dca,flac,h263,h264,hevc,mjpeg,mpegaudio,mpeg4video,mpegvideo,opus,png,vorbis,vp8,vp9
         --enable-bsf=aac_adtstoasc,extract_extradata,h264_mp4toannexb,hevc_mp4toannexb
         --enable-filter=amix,anull,anullsrc,aresample,asetpts,astats,atrim,blackdetect,blend,crop,ebur128,format,fps,freezedetect,metadata,overlay,pad,psnr,scale,scdet,select,setdar,setsar,setpts,showinfo,signalstats,silencedetect,split,ssim,tblend,thumbnail,tile,transpose,trim,volumedetect
-        --enable-encoder=aac,mjpeg,mpeg4,pcm_s16le,png,rawvideo
+        --enable-encoder=aac,mjpeg,mpeg4,pcm_s16le,png,rawvideo,wrapped_avframe
         --enable-muxer=flac,image2,matroska,mp4,mpegts,mov,null,ogg,rawvideo,segment,wav,webm
     )
     if [ "$arch" = "arm64" ] || [ "$arch" = "aarch64" ]; then
@@ -127,7 +127,13 @@ echo "verifying the built tools"
 "$FFMPEG_BIN" -hide_banner -version | head -n 1
 "$FFPROBE_BIN" -hide_banner -version | head -n 1
 
-filters="$("$FFMPEG_BIN" -hide_banner -filters 2>&1)"
+echo "checking required filters"
+filters="$("$FFMPEG_BIN" -hide_banner -filters 2>&1)" || {
+    status=$?
+    echo "ffmpeg -filters failed with status $status" >&2
+    echo "$filters" >&2
+    exit 1
+}
 for filter in blackdetect freezedetect silencedetect ebur128 signalstats scdet psnr ssim; do
     if ! grep -Eq "[[:space:]]${filter}[[:space:]]" <<<"$filters"; then
         echo "missing required filter: $filter" >&2
@@ -135,18 +141,30 @@ for filter in blackdetect freezedetect silencedetect ebur128 signalstats scdet p
     fi
 done
 
+echo "probing the clean fixture"
 probe="$("$FFPROBE_BIN" -v error -select_streams v:0 \
     -show_entries stream=codec_name,width,height -of csv=p=0 \
-    "$ROOT/tests/fixtures/video/clean-4s.mp4")"
+    "$ROOT/tests/fixtures/video/clean-4s.mp4")" || {
+    status=$?
+    echo "ffprobe fixture check failed with status $status" >&2
+    exit 1
+}
 if [ "$probe" != "h264,320,240" ]; then
     echo "ffprobe fixture check failed: expected h264,320,240 got '$probe'" >&2
     exit 1
 fi
 
+echo "running blackdetect on the black fixture"
 black="$("$FFMPEG_BIN" -hide_banner -nostats -i "$ROOT/tests/fixtures/video/black-segment-4s.mp4" \
-    -vf "blackdetect=d=0.1:pix_th=0.10" -an -f null - 2>&1)"
+    -vf "blackdetect=d=0.1:pix_th=0.10" -an -f null - 2>&1)" || {
+    status=$?
+    echo "blackdetect fixture check failed with status $status" >&2
+    echo "$black" >&2
+    exit 1
+}
 if ! grep -q "black_start" <<<"$black"; then
     echo "blackdetect fixture check failed: no black_start reported" >&2
+    echo "$black" >&2
     exit 1
 fi
 
