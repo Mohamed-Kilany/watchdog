@@ -41,7 +41,7 @@ pub struct PairingOutcome {
 /// `keyCertSign,cRLSign,digitalSignature`, subjectKeyIdentifier = SHA-1
 /// (OpenSSL `hash`), signed RSA-SHA256 (AOSP `crypto/x509_generator.cpp`).
 #[allow(clippy::field_reassign_with_default)] // CertificateParams is non_exhaustive
-pub fn generate_x509_der(private_key: &rsa::RsaPrivateKey) -> Result<Vec<u8>> {
+pub fn generate_x509_der(private_key: &rsa::PrivateKey) -> Result<Vec<u8>> {
     let key_der = private_key
         .to_pkcs8_der()
         .map_err(|e| AdbError::Protocol(format!("X509: cannot encode private key: {e}")))?;
@@ -315,8 +315,7 @@ mod tests {
 
     #[test]
     fn x509_certificate_is_generated_for_rsa_key() {
-        let mut rng = rand::thread_rng();
-        let key = rsa::RsaPrivateKey::new(&mut rng, 2048).expect("keygen");
+        let key = rsa::PrivateKey::new(&mut getrandom::SysRng, 2048).expect("keygen");
         let der = generate_x509_der(&key).expect("certificate");
         // DER SEQUENCE, well over the RSA signature size.
         assert_eq!(der.first(), Some(&0x30));

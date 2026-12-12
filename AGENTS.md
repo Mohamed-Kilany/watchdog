@@ -64,7 +64,9 @@ Camera2 app (`android/`, package `app.watchdog.remote`).
   (BoringSSL-derived, already present via `tokio-rustls`) so `-D warnings` stays green.
 - Repository security settings enabled: dependency graph, Dependabot alerts, Dependabot
   security updates, secret scanning + push protection and private vulnerability reporting.
-  Two open `rsa` 0.9 alerts are expected (RustSec RUSTSEC-2023-0071 has no patched release).
+  The two `rsa` 0.9 Marvin Attack alerts were cleared by moving to `rsa` 0.10
+  (constant-time `crypto-bigint` arithmetic + PKCS#1 v1.5 implicit rejection); the unused
+  `rustls-pemfile` dependency was dropped, so `deny.toml` no longer ignores any advisory.
 - **Next: M7-T02 — bundled ffmpeg/ffprobe** (per-OS/arch LGPL builds in CI, documented
   reproducible recipe, checksums, embedded/extracted with verification, `watchdog doctor`
   versions + filters, `docs/licenses.md` notice), then M7-T03 media probe.

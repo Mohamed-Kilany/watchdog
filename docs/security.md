@@ -47,14 +47,12 @@ means reverse proxy (Caddy/nginx) in front of watchdog.
 
 ## Known advisories and accepted risks
 
-- **RUSTSEC-2023-0071** (`rsa` crate — Marvin Attack, timing sidechannel): no patched
-  version exists. watchdog uses `rsa` solely for the ADB AUTH handshake, which mandates
-  RSA-PKCS#1-v1_5 with SHA-1 by protocol definition. Signing happens once per device
-  connection. The attack requires an attacker who can observe very precise timing across
-  many signatures; practically it targets network-visible services, not a localhost/LAN
-  test tool. The advisory is explicitly ignored in `deny.toml` with this rationale and is
-  re-evaluated in M10 (or whenever a patched `rsa` release lands). If you have a stricter
-  threat model, run watchdog on isolated VLANs and keep the bearer token enabled.
+- The ADB AUTH path moved to `rsa` 0.10, which uses constant-time modular
+  exponentiation (`crypto-bigint`) and PKCS#1 v1.5 implicit rejection. This clears
+  RUSTSEC-2023-0071 (Marvin Attack). The ADB protocol still mandates RSA-PKCS#1-v1.5
+  with SHA-1 by wire definition; signing happens once per device connection.
+- The unused `rustls-pemfile` dependency was removed, clearing the unmaintained
+  RUSTSEC-2025-0134 advisory. `deny.toml` no longer ignores any advisory.
 
 ## Reporting
 
