@@ -1,8 +1,9 @@
 # Analysis
 
-> Status: framework implemented (M7-T01). Media analyzers land through M7-T03..T14 with
-> their own parameter documentation and golden-file tests. This page defines the framework
-> contracts and the OTT rollup model; parameters are filled in as analyzers ship.
+> Status: framework implemented (M7-T01) and media probe implemented (M7-T03).
+> Remaining media analyzers land through M7-T04..T14 with their own parameter
+> documentation and golden-file tests. This page defines the framework contracts
+> and the OTT rollup model; parameters are filled in as analyzers ship.
 
 ## Framework contract
 
@@ -39,6 +40,10 @@ watchdog analyze run --file ./capture.mp4 --analyzers file_checksum \
 
 watchdog analyze list-analyzers --json
 watchdog analyze report <report-id> --format html --output report.html
+
+# Container and stream metadata with the bundled ffprobe (M7-T03).
+watchdog analyze probe --file ./capture.mp4
+watchdog analyze probe --file ./capture.mp4 --json
 ```
 
 `--media-id` is reserved for the M5 media store; until then input comes from `--file`.
@@ -62,6 +67,35 @@ rejects ids with path separators or other unsafe characters.
 | Analyzer id | Inputs | Metrics | Purpose |
 |---|---|---|---|
 | `file_checksum` | any | `size_bytes`, `sha256`, `chunk_size` | reference analyzer: streaming progress, cancellation, deterministic digest |
+| `stream_info` | video, audio | `container.*`, `video.<n>.*`, `audio.<n>.*` | ffprobe metadata: codec, resolution, fps, duration, bitrate, audio streams, rotation (M7-T03) |
+
+### Media probe (M7-T03)
+
+`watchdog-media` wraps the bundled ffprobe with
+`ffprobe -v error -print_format json -show_format -show_streams` and normalizes the
+output into `watchdog_media::probe::MediaProbe`:
+
+- `format`: container names, duration in milliseconds, byte size and overall bitrate.
+- `video_streams`: codec/profile, width/height, pixel format, nominal and average frame
+  rate, duration, bitrate, frame count, language and **clockwise display rotation**.
+  ffprobe reports the display-matrix angle counter-clockwise, so `-90` becomes `90`;
+  the legacy `rotate` tag is the fallback.
+- `audio_streams`: codec/profile, channels, channel layout, sample rate, bitrate,
+  duration and language.
+
+`watchdog analyze probe --file PATH` prints this directly (`--json` emits the
+normalized structure). The `stream_info` analyzer runs the same probe inside a report:
+the summary is a one-line description, metrics are flattened as `container.format_name`,
+`container.duration_ms`, `video.0.codec`, `video.0.frame_rate`,
+`video.0.rotation_degrees`, `audio.0.sample_rate`, and so on (one `video.<n>`/`audio.<n>`
+group per stream). It emits an info finding for non-zero rotation and for multiple audio
+streams, and a warning when the container has no audio or video stream. It takes no
+parameters.
+
+Unit tests parse a committed real ffprobe 8.1.4 snapshot
+(`tests/fixtures/probe/clean-4s.json`) and also cover side-data rotation, the legacy
+rotation tag, `0/0` frame rates and missing-binary errors, so `cargo test` needs no
+ffprobe installed.
 
 ## Bundled ffmpeg analyzers (M7)
 
@@ -75,7 +109,6 @@ rejects ids with path separators or other unsafe characters.
 | `signalstats` | `signalstats` | region, per-channel luma/chroma/sat min/max/avg |
 | `duplicate_frames` | `scdet`/`select` scene scores + native frame hashing (`mpdecimate` is GPL-only and not bundled) | `dup_threshold` |
 | `effective_fps` | pts deltas + variance | — |
-| `stream_info` | ffprobe (codec, res, fps, duration, audio, rotation) | — |
 | `psnr` / `ssim` / `vmaf` | `psnr`, `ssim`, `vmaf` (only if the bundled build supports it) | reference path, alignment |
 
 ## Native image analyzers (Rust, no ffmpeg)

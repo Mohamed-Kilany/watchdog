@@ -93,10 +93,15 @@ impl Registry {
     }
 
     /// Registry with every built-in analyzer compiled into this crate.
+    ///
+    /// `stream_info` starts with the `PATH` `ffprobe`; the host replaces it
+    /// with the bundled binary via
+    /// [`crate::builtin::StreamInfo::with_ffprobe`].
     #[must_use]
     pub fn with_builtins() -> Self {
         let mut registry = Self::empty();
         registry.register(crate::builtin::FileChecksum);
+        registry.register(crate::builtin::StreamInfo::new());
         registry
     }
 
@@ -172,15 +177,19 @@ mod tests {
     fn builtins_are_registered() {
         let registry = Registry::with_builtins();
         assert!(registry.get("file_checksum").is_some());
+        assert!(registry.get("stream_info").is_some());
         assert!(registry.get("nope").is_none());
         assert_eq!(registry.list()[0].id, "file_checksum");
+        assert_eq!(registry.list()[1].id, "stream_info");
     }
 
     #[test]
     fn accepting_filters_by_kind() {
         let registry = Registry::with_builtins();
-        assert_eq!(registry.accepting(InputKind::Video).len(), 1);
+        assert_eq!(registry.accepting(InputKind::Video).len(), 2);
+        assert_eq!(registry.accepting(InputKind::Audio).len(), 2);
         assert_eq!(registry.accepting(InputKind::Any).len(), 1);
+        assert_eq!(registry.accepting(InputKind::Image).len(), 0);
     }
 
     #[test]
