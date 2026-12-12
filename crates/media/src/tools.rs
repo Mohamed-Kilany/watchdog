@@ -130,19 +130,7 @@ impl FfmpegTools {
             ));
         }
         let text = String::from_utf8_lossy(&output.stdout);
-        let mut filters = Vec::new();
-        for line in text.lines() {
-            let mut fields = line.split_whitespace();
-            let flags = fields.next().unwrap_or_default();
-            let name = fields.next().unwrap_or_default();
-            // Filter rows start with a three-character flag column (`TSC`,
-            // `...`); legend/header rows do not have a usable name.
-            if flags.len() != 3 || name == "=" || name.is_empty() {
-                continue;
-            }
-            filters.push(name.to_string());
-        }
-        Ok(filters)
+        Ok(parse_filters(&text))
     }
 
     /// Required filters that this build does not provide.
@@ -385,6 +373,26 @@ fn invalid_archive(message: &'static str) -> impl FnOnce(io::Error) -> WatchdogE
         )
         .with_source(error)
     }
+}
+
+/// Parse `ffmpeg -filters` output.
+///
+/// Rows are `FLAGS NAME SIGNATURE DESCRIPTION`, but the flag column width
+/// changed in FFmpeg 8 (`TSC` became `TS`/`.S`). Header and legend rows never
+/// have an input/output signature, so keying on the `->` token works for both.
+fn parse_filters(text: &str) -> Vec<String> {
+    let mut filters = Vec::new();
+    for line in text.lines() {
+        let mut fields = line.split_whitespace();
+        let _flags = fields.next();
+        let name = fields.next().unwrap_or_default();
+        let signature = fields.next().unwrap_or_default();
+        if name.is_empty() || !signature.contains("->") {
+            continue;
+        }
+        filters.push(name.to_string());
+    }
+    filters
 }
 
 fn from_tools_dir(dir: &Path, origin: ToolOrigin) -> Result<FfmpegTools> {
@@ -771,6 +779,27 @@ mod tests {
         )
         .expect_err("tampered payload");
         assert_eq!(error.code, ErrorCode::MediaIntegrityMismatch);
+    }
+
+    #[test]
+    fn parses_filter_listings_across_ffmpeg_versions() {
+        // FFmpeg 7 and earlier use a three-character flag column.
+        let old = "\
+Filters:
+ T.. = Timeline support
+ TSC blackdetect       V->V       Detect video intervals that are (almost) black.
+ ... ebur128           A->N       EBU R128 scanner.
+";
+        // FFmpeg 8 uses a two-character flag column.
+        let new = "\
+Filters:
+  T.. = Timeline support
+ .S blackdetect       V->V       Detect video intervals that are (almost) black.
+ .. ebur128           A->N       EBU R128 scanner.
+ TS psnr              VV->V      Calculate the PSNR between two video streams.
+";
+        assert_eq!(parse_filters(old), vec!["blackdetect", "ebur128"]);
+        assert_eq!(parse_filters(new), vec!["blackdetect", "ebur128", "psnr"]);
     }
 
     #[test]
