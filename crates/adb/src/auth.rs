@@ -21,10 +21,11 @@ use std::path::{Path, PathBuf};
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
+use getrandom::SysRng;
 use rsa::pkcs1::DecodeRsaPrivateKey;
 use rsa::pkcs8::{DecodePrivateKey, EncodePrivateKey, LineEnding};
 use rsa::traits::PublicKeyParts;
-use rsa::{Pkcs1v15Sign, RsaPrivateKey, RsaPublicKey};
+use rsa::{Pkcs1v15Sign, PrivateKey, PublicKey};
 use sha1::Digest as Sha1Digest;
 
 use crate::error::{AdbError, Result};
@@ -37,9 +38,9 @@ pub const MODULUS_SIZE_WORDS: u32 = 64;
 /// An ADB RSA key pair loaded from (or generated into) the data dir.
 pub struct AdbKeyPair {
     /// Private key (never logged).
-    private_key: RsaPrivateKey,
+    private_key: PrivateKey,
     /// Public key parts.
-    public_key: RsaPublicKey,
+    public_key: PublicKey,
 }
 
 impl std::fmt::Debug for AdbKeyPair {
@@ -66,8 +67,8 @@ impl AdbKeyPair {
 
         if key_path.exists() {
             let pem = std::fs::read_to_string(&key_path)?;
-            let private_key = RsaPrivateKey::from_pkcs8_pem(&pem)
-                .or_else(|_| RsaPrivateKey::from_pkcs1_pem(&pem))
+            let private_key = PrivateKey::from_pkcs8_pem(&pem)
+                .or_else(|_| PrivateKey::from_pkcs1_pem(&pem))
                 .map_err(|e| {
                     AdbError::Protocol(format!("cannot parse {}: {e}", key_path.display()))
                 })?;
@@ -80,8 +81,9 @@ impl AdbKeyPair {
             return Ok(pair);
         }
 
-        let mut rng = rand::thread_rng();
-        let private_key = RsaPrivateKey::new(&mut rng, 2048)
+        // ADB requires a 2048-bit key; `Generate::generate()` would use the
+        // crate default (3072 bits), so ask for the size explicitly.
+        let private_key = PrivateKey::new(&mut SysRng, 2048)
             .map_err(|e| AdbError::Protocol(format!("RSA-2048 key generation failed: {e}")))?;
         let pem = private_key
             .to_pkcs8_pem(LineEnding::LF)
@@ -175,11 +177,11 @@ fn key_comment() -> String {
 }
 
 /// Encode an RSA public key in Android's RSAPublicKey format.
-fn encode_android_public_key(public_key: &RsaPublicKey) -> [u8; ANDROID_PUBKEY_ENCODED_SIZE] {
+fn encode_android_public_key(public_key: &PublicKey) -> [u8; ANDROID_PUBKEY_ENCODED_SIZE] {
     use num_bigint::BigUint;
 
-    let modulus = BigUint::from_bytes_be(&public_key.n().to_bytes_be());
-    let exponent_bytes = public_key.e().to_bytes_be();
+    let modulus = BigUint::from_bytes_be(&public_key.n().to_be_bytes_trimmed_vartime());
+    let exponent_bytes = public_key.e().to_be_bytes_trimmed_vartime();
     let mut exponent: u64 = 0;
     for byte in exponent_bytes {
         exponent = (exponent << 8) | u64::from(byte);
@@ -241,8 +243,7 @@ mod tests {
 
     #[test]
     fn android_pubkey_layout_is_valid() {
-        let mut rng = rand::thread_rng();
-        let private_key = RsaPrivateKey::new(&mut rng, 2048).expect("keygen");
+        let private_key = PrivateKey::new(&mut SysRng, 2048).expect("keygen");
         let public_key = private_key.to_public_key();
         let encoded = encode_android_public_key(&public_key);
         assert_eq!(
@@ -263,13 +264,17 @@ mod tests {
 
     #[test]
     fn android_pubkey_pads_short_values() {
-        // `to_bytes_le` drops high zero bytes: a value whose top byte is zero
-        // must still occupy its full fixed-width field. A random 2048-bit key
-        // hit this on macOS (regression from the session auth fallback test).
-        // The rsa crate re-exports num-bigint-dig, not num-bigint.
-        let modulus = rsa::BigUint::from(0x0102_0304_0506_0709_u64);
-        let public_key = RsaPublicKey::new(modulus.clone(), rsa::BigUint::from(65537u32))
-            .expect("small odd modulus");
+        // `to_be_bytes_trimmed_vartime` drops high zero bytes: a value whose
+        // top byte is zero must still occupy its full fixed-width field. A
+        // random 2048-bit key hit this on macOS (regression from the session
+        // auth fallback test).
+        let modulus = num_bigint::BigUint::from(0x0102_0304_0506_0709_u64);
+        let public_key = PublicKey::new_with_size_limits(
+            rsa::BoxedUint::from(0x0102_0304_0506_0709_u64),
+            rsa::BoxedUint::from(65537u32),
+            0..=2048,
+        )
+        .expect("small odd modulus");
         let encoded = encode_android_public_key(&public_key);
 
         let mut expected_modulus = [0u8; 256];
@@ -278,7 +283,8 @@ mod tests {
         assert_eq!(&encoded[8..264], &expected_modulus);
 
         let mut expected_rr = [0u8; 256];
-        let rr = rsa::BigUint::from(2u8).modpow(&rsa::BigUint::from(4096u32), &modulus);
+        let rr =
+            num_bigint::BigUint::from(2u8).modpow(&num_bigint::BigUint::from(4096u32), &modulus);
         let rr_le = rr.to_bytes_le();
         expected_rr[..rr_le.len()].copy_from_slice(&rr_le);
         assert_eq!(&encoded[264..520], &expected_rr);
@@ -290,8 +296,7 @@ mod tests {
 
     #[test]
     fn sign_verify_roundtrip() {
-        let mut rng = rand::thread_rng();
-        let private_key = RsaPrivateKey::new(&mut rng, 2048).expect("keygen");
+        let private_key = PrivateKey::new(&mut SysRng, 2048).expect("keygen");
         let pair = AdbKeyPair {
             private_key: private_key.clone(),
             public_key: private_key.to_public_key(),
@@ -309,15 +314,14 @@ mod tests {
     fn sha1_known_answer() {
         // Guards the NID_sha1 compatibility requirement.
         assert_eq!(
-            format!("{:x}", sha1::Sha1::digest(b"abc")),
+            hex::encode(sha1::Sha1::digest(b"abc")),
             "a9993e364706816aba3e25717850c26c9cd0d89d"
         );
     }
 
     #[test]
     fn public_key_file_format() {
-        let mut rng = rand::thread_rng();
-        let private_key = RsaPrivateKey::new(&mut rng, 2048).expect("keygen");
+        let private_key = PrivateKey::new(&mut SysRng, 2048).expect("keygen");
         let pair = AdbKeyPair {
             private_key: private_key.clone(),
             public_key: private_key.to_public_key(),
