@@ -30,3 +30,7 @@ android/local.properties
 *.log
 .DS_Store
 Thumbs.db
+
+# Python bytecode from local syntax checks
+__pycache__/
+*.pyc
