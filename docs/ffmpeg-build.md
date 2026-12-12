@@ -2,8 +2,9 @@
 
 watchdog ships **ffmpeg and ffprobe 8.1.4** in every release host. Nothing is
 downloaded at runtime: CI builds the pair from the pinned upstream tarball,
-packs it into a deterministic zip, and the host embeds that zip. On first use
-the archive is verified and extracted under `<data_dir>/tools/ffmpeg/`.
+packs it into a deterministic `.tar.gz`, and the host embeds that archive. On
+first use the archive is verified and extracted under
+`<data_dir>/tools/ffmpeg/`.
 
 The build is **LGPL-2.1-or-later**. GPL and nonfree components are disabled,
 `--disable-autodetect` prevents accidental linking of distro codec libraries
@@ -64,7 +65,7 @@ FFMPEG_TARGET=windows-x86_64 bash scripts/ffmpeg/build.sh   # MSYS2 MINGW64
 Output:
 
 ```text
-target/ffmpeg-dist/<target>/ffmpeg-<target>.zip
+target/ffmpeg-dist/<target>/ffmpeg-<target>.tar.gz
 target/ffmpeg-dist/<target>/SHA256SUMS
 ```
 
@@ -92,16 +93,18 @@ bin/ffmpeg[.exe]
 bin/ffprobe[.exe]
 ```
 
-Packaging uses fixed timestamps and sorted entries, so re-packing the same
-binaries yields the same zip. Different compiler/linker versions can still
-produce different binaries; the recipe is reproducible, not bit-for-bit
-guaranteed. The archive SHA-256 is recorded by CI and embedded in the host.
+Packaging uses fixed timestamps, fixed ownership and sorted entries, so
+re-packing the same binaries yields the same `.tar.gz`. `manifest.json` is the
+first member so extraction can stream and verify the rest in one pass.
+Different compiler/linker versions can still produce different binaries; the
+recipe is reproducible, not bit-for-bit guaranteed. The archive SHA-256 is
+recorded by CI and embedded in the host.
 
 ## Embedding and extraction
 
 CI exports `WATCHDOG_FFMPEG_ARCHIVE`, `WATCHDOG_FFMPEG_ARCHIVE_SHA256`,
 `WATCHDOG_FFMPEG_VERSION` and `WATCHDOG_FFMPEG_TARGET`; `crates/media/build.rs`
-copies the zip into `OUT_DIR` and generates a `include_bytes!` constant.
+copies the archive into `OUT_DIR` and generates an `include_bytes!` constant.
 
 At runtime `watchdog_media::tools::resolve`:
 
@@ -109,7 +112,8 @@ At runtime `watchdog_media::tools::resolve`:
 2. Verifies the embedded archive against the build-time SHA-256.
 3. Extracts to `<data_dir>/tools/ffmpeg/<version>-<target>/` through a staging
    directory, checking every file hash/size from `manifest.json`; paths outside
-   `bin/`, `LICENSE.txt` and `README.txt` are rejected (zip-slip protection).
+   `bin/`, `LICENSE.txt` and `README.txt` are rejected (path-traversal
+   protection).
 4. Writes a `.complete` marker with the archive hash; later runs reuse the
    extraction.
 5. Falls back to a system `ffmpeg` on `PATH` only when the build has no

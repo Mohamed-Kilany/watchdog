@@ -29,7 +29,7 @@ noted; transitive closures are checked by cargo-deny including license *exceptio
   external codec libraries are linked. The binaries statically link the FFmpeg
   libraries.
 - Rebuild recipe and exact configure flags: [ffmpeg-build.md](ffmpeg-build.md). The
-  recipe is in `scripts/ffmpeg/build.sh`; CI produces `ffmpeg-<target>.zip` for each
+  recipe is in `scripts/ffmpeg/build.sh`; CI produces `ffmpeg-<target>.tar.gz` for each
   release target.
 - Corresponding source: the pinned tarball above plus this repository's recipe. The
   LGPL-2.1 text (`COPYING.LGPLv2.1`) is packaged in every archive as `LICENSE.txt` and

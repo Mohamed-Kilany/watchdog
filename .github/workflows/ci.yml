@@ -513,7 +513,7 @@ jobs:
         with:
           name: ffmpeg-${{ matrix.target }}
           path: |
-            target/ffmpeg-dist/${{ matrix.target }}/ffmpeg-${{ matrix.target }}.zip
+            target/ffmpeg-dist/${{ matrix.target }}/ffmpeg-${{ matrix.target }}.tar.gz
             target/ffmpeg-dist/${{ matrix.target }}/SHA256SUMS
           if-no-files-found: error
 
@@ -548,8 +548,8 @@ jobs:
         run: |
           $info = Get-Content android/build/apk-info.json | ConvertFrom-Json
           $apk = (Resolve-Path android/app/build/outputs/apk/release/app-release.apk).Path
-          $zip = (Resolve-Path target/ffmpeg-dist/windows-x86_64/ffmpeg-windows-x86_64.zip).Path
-          $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          $archive = (Resolve-Path target/ffmpeg-dist/windows-x86_64/ffmpeg-windows-x86_64.tar.gz).Path
+          $sha = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
           $expected = ((Get-Content target/ffmpeg-dist/windows-x86_64/SHA256SUMS -Raw) -split '\s+')[0]
           if ($sha -ne $expected) { throw "ffmpeg archive checksum mismatch" }
           @(
@@ -558,7 +558,7 @@ jobs:
             "WATCHDOG_APK_VERSION_CODE=$($info.versionCode)"
             "WATCHDOG_APK_SHA256=$($info.sha256)"
             "WATCHDOG_APK_SIGNER_SHA256=$($info.signerSha256)"
-            "WATCHDOG_FFMPEG_ARCHIVE=$zip"
+            "WATCHDOG_FFMPEG_ARCHIVE=$archive"
             "WATCHDOG_FFMPEG_ARCHIVE_SHA256=$sha"
             "WATCHDOG_FFMPEG_VERSION=8.1.4"
             "WATCHDOG_FFMPEG_TARGET=windows-x86_64"

@@ -10,7 +10,7 @@
 # zlib headers and python3 (packaging). The full prerequisites per OS are in
 # docs/ffmpeg-build.md.
 #
-# Output: target/ffmpeg-dist/<target>/ffmpeg-<target>.zip and SHA256SUMS.
+# Output: target/ffmpeg-dist/<target>/ffmpeg-<target>.tar.gz and SHA256SUMS.
 #
 # License: LGPL-2.1-or-later. GPL/nonfree components are disabled and
 # --disable-autodetect keeps distro codec libraries (libx264, libx265, ...)
@@ -28,7 +28,7 @@ SRC_DIR="$BUILD_ROOT/src"
 STAGE_DIR="$BUILD_ROOT/stage"
 PREFIX="$STAGE_DIR/opt/ffmpeg"
 TARBALL="$BUILD_ROOT/ffmpeg-$FFMPEG_VERSION.tar.xz"
-ARCHIVE="$DIST_DIR/ffmpeg-$TARGET.zip"
+ARCHIVE="$DIST_DIR/ffmpeg-$TARGET.tar.gz"
 
 mkdir -p "$BUILD_ROOT" "$DIST_DIR"
 
@@ -70,7 +70,6 @@ configure_flags() {
         --disable-autodetect
         --disable-network
         --disable-avdevice
-        --disable-postproc
         --disable-everything
         --enable-ffmpeg
         --enable-ffprobe
@@ -103,7 +102,11 @@ if [ ! -f "$SRC_DIR/configure" ]; then
     tar -xJf "$TARBALL" -C "$SRC_DIR" --strip-components=1
 fi
 
-mapfile -t FLAGS < <(configure_flags)
+# macOS ships bash 3.2, which lacks `mapfile`; read the flags one per line.
+FLAGS=()
+while IFS= read -r flag; do
+    FLAGS+=("$flag")
+done < <(configure_flags)
 if [ ! -f "$SRC_DIR/config.mak" ]; then
     echo "configuring FFmpeg $FFMPEG_VERSION for $TARGET"
     (cd "$SRC_DIR" && ./configure "${FLAGS[@]}")

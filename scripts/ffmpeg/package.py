@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package a built FFmpeg prefix into a deterministic, self-describing zip.
+"""Package a built FFmpeg prefix into a deterministic, self-describing tar.gz.
 
 The archive layout consumed by `watchdog-media` is:
 
@@ -9,18 +9,22 @@ The archive layout consumed by `watchdog-media` is:
     bin/ffmpeg[.exe]
     bin/ffprobe[.exe]
 
-Fixed timestamps and sorted entries make repeated packaging of the same build
-byte-stable, so the SHA-256 recorded by CI is meaningful.
+`manifest.json` is the first member so the host can stream the archive and
+check every payload entry against it. Fixed timestamps, fixed ownership and
+sorted payload entries make repeated packaging of the same build byte-stable,
+so the SHA-256 recorded by CI is meaningful.
 """
 
 import argparse
+import gzip
 import hashlib
+import io
 import json
 import os
 import sys
-import zipfile
+import tarfile
 
-FIXED_TIME = (1980, 1, 1, 0, 0, 0)
+FIXED_EPOCH = 0
 MANIFEST_NAME = "manifest.json"
 
 
@@ -33,24 +37,30 @@ def sha256_file(path):
 
 
 def add_bytes(archive, name, data, executable=False):
-    info = zipfile.ZipInfo(name, date_time=FIXED_TIME)
-    info.compress_type = zipfile.ZIP_DEFLATED
-    info.create_system = 3  # Unix, so the mode survives
-    info.external_attr = (0o755 if executable else 0o644) << 16
-    archive.writestr(info, data)
+    info = tarfile.TarInfo(name)
+    info.size = len(data)
+    info.mtime = FIXED_EPOCH
+    info.mode = 0o755 if executable else 0o644
+    info.uid = 0
+    info.gid = 0
+    info.uname = ""
+    info.gname = ""
+    info.type = tarfile.REGTYPE
+    archive.addfile(info, io.BytesIO(data))
 
 
 def add_file(archive, name, path, executable=False):
-    info = zipfile.ZipInfo(name, date_time=FIXED_TIME)
-    info.compress_type = zipfile.ZIP_DEFLATED
-    info.create_system = 3
-    info.external_attr = (0o755 if executable else 0o644) << 16
-    with open(path, "rb") as source, archive.open(info, "w") as target:
-        while True:
-            chunk = source.read(1024 * 1024)
-            if not chunk:
-                break
-            target.write(chunk)
+    info = tarfile.TarInfo(name)
+    info.size = os.path.getsize(path)
+    info.mtime = FIXED_EPOCH
+    info.mode = 0o755 if executable else 0o644
+    info.uid = 0
+    info.gid = 0
+    info.uname = ""
+    info.gname = ""
+    info.type = tarfile.REGTYPE
+    with open(path, "rb") as source:
+        archive.addfile(info, source)
 
 
 def main():
@@ -62,7 +72,7 @@ def main():
     parser.add_argument("--source-url", required=True)
     parser.add_argument("--source-sha256", required=True)
     parser.add_argument("--configure", required=True, help="configure command line")
-    parser.add_argument("--output", required=True, help="zip path to create")
+    parser.add_argument("--output", required=True, help="tar.gz path to create")
     args = parser.parse_args()
 
     binaries = []
@@ -122,17 +132,23 @@ def main():
     }
 
     os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
-    with zipfile.ZipFile(args.output, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-        for name, path, executable in payload:
-            if path is None:
-                add_bytes(archive, name, readme.encode(), executable=False)
-            else:
-                add_file(archive, name, path, executable=executable)
-        add_bytes(
-            archive,
-            MANIFEST_NAME,
-            (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode(),
-        )
+    with open(args.output, "wb") as raw:
+        with gzip.GzipFile(
+            filename="", mode="wb", fileobj=raw, mtime=FIXED_EPOCH, compresslevel=9
+        ) as compressed:
+            with tarfile.open(
+                fileobj=compressed, mode="w", format=tarfile.USTAR_FORMAT
+            ) as archive:
+                add_bytes(
+                    archive,
+                    MANIFEST_NAME,
+                    (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode(),
+                )
+                for name, path, executable in payload:
+                    if path is None:
+                        add_bytes(archive, name, readme.encode(), executable=executable)
+                    else:
+                        add_file(archive, name, path, executable=executable)
 
     digest = sha256_file(args.output)
     sums = os.path.join(os.path.dirname(os.path.abspath(args.output)), "SHA256SUMS")

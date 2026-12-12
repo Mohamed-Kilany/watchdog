@@ -1,23 +1,25 @@
 //! Bundled FFmpeg/ffprobe discovery, extraction and integrity verification.
 //!
-//! Release hosts embed a per-platform zip produced by `scripts/ffmpeg/build.sh`
-//! (see `docs/ffmpeg-build.md`). The archive is verified against the SHA-256
-//! baked in at build time, then extracted under
+//! Release hosts embed a per-platform `.tar.gz` produced by
+//! `scripts/ffmpeg/build.sh` (see `docs/ffmpeg-build.md`). The archive is
+//! verified against the SHA-256 baked in at build time, then extracted under
 //! `<data_dir>/tools/ffmpeg/<version>-<target>/` with every file checked
-//! against the manifest inside the zip. Debug builds can point at a local
+//! against the manifest inside the archive. Debug builds can point at a local
 //! installation with `WATCHDOG_FFMPEG_DIR`/`WATCHDOG_FFMPEG`, and a system
 //! `ffmpeg` on `PATH` is the last-resort fallback for development.
 
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
 use std::io::{self, Cursor, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
+use flate2::read::GzDecoder;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use tar::Archive;
 use watchdog_core::error::{ErrorCode, Result, WatchdogError};
-use zip::ZipArchive;
 
 /// Manifest file inside the bundled archive.
 const MANIFEST_NAME: &str = "manifest.json";
@@ -42,7 +44,7 @@ pub const REQUIRED_FILTERS: &[&str] = &[
 /// Metadata baked into the host binary by `build.rs`.
 #[derive(Debug, Clone, Copy)]
 pub struct EmbeddedFfmpeg {
-    /// Raw zip bytes.
+    /// Raw `.tar.gz` bytes.
     pub archive: &'static [u8],
     /// Expected SHA-256 of `archive`, recorded by CI.
     pub sha256: &'static str,
@@ -249,33 +251,37 @@ fn ensure_extracted(
 }
 
 fn extract_archive(archive: &[u8], version: &str, target: &str, staging: &Path) -> Result<()> {
-    let mut zip = ZipArchive::new(Cursor::new(archive)).map_err(|e| {
-        WatchdogError::new(
-            ErrorCode::MediaIntegrityMismatch,
-            format!("embedded ffmpeg archive is not a valid zip: {e}"),
-        )
-        .with_source(e)
-    })?;
+    let decoder = GzDecoder::new(Cursor::new(archive));
+    let mut tarball = Archive::new(decoder);
+    let mut entries = tarball.entries().map_err(invalid_archive(
+        "embedded ffmpeg archive is not a valid tar.gz",
+    ))?;
 
+    // The manifest is the first member so the rest of the archive can be
+    // streamed once: every payload entry is checked against it as it arrives.
     let manifest: Manifest = {
-        let mut entry = zip.by_name(MANIFEST_NAME).map_err(|e| {
-            WatchdogError::new(
-                ErrorCode::MediaIntegrityMismatch,
-                "embedded ffmpeg archive has no manifest.json",
-            )
-            .with_source(e)
-        })?;
+        let mut entry = entries
+            .next()
+            .transpose()
+            .map_err(invalid_archive("embedded ffmpeg archive is truncated"))?
+            .ok_or_else(|| integrity("embedded ffmpeg archive is empty"))?;
+        let name = entry
+            .path()
+            .map_err(invalid_archive("cannot read the first archive entry path"))?
+            .to_string_lossy()
+            .into_owned();
+        if name != MANIFEST_NAME {
+            return Err(integrity(format!(
+                "embedded ffmpeg archive must start with {MANIFEST_NAME}, found {name}"
+            )));
+        }
         if entry.size() > MAX_MANIFEST_BYTES {
             return Err(integrity("embedded ffmpeg manifest is unreasonably large"));
         }
         let mut text = String::new();
-        entry.read_to_string(&mut text).map_err(|e| {
-            WatchdogError::new(
-                ErrorCode::MediaIntegrityMismatch,
-                "cannot read the embedded ffmpeg manifest",
-            )
-            .with_source(e)
-        })?;
+        entry
+            .read_to_string(&mut text)
+            .map_err(invalid_archive("cannot read the embedded ffmpeg manifest"))?;
         serde_json::from_str(&text).map_err(|e| {
             WatchdogError::new(
                 ErrorCode::MediaIntegrityMismatch,
@@ -295,40 +301,91 @@ fn extract_archive(archive: &[u8], version: &str, target: &str, staging: &Path) 
         return Err(integrity("embedded ffmpeg manifest lists no files"));
     }
 
+    let mut expected = HashMap::new();
     for file in &manifest.files {
-        let relative = safe_member_path(&file.path)?;
+        safe_member_path(&file.path)?;
+        if expected.insert(file.path.as_str(), file).is_some() {
+            return Err(integrity(format!(
+                "embedded ffmpeg manifest lists {} more than once",
+                file.path
+            )));
+        }
+    }
+
+    let mut seen = HashSet::new();
+    for entry in entries {
+        let mut entry = entry.map_err(invalid_archive("embedded ffmpeg archive is truncated"))?;
+        let name = entry
+            .path()
+            .map_err(invalid_archive("cannot read an archive entry path"))?
+            .to_string_lossy()
+            .into_owned();
+        let relative = safe_member_path(&name)?;
+        let expected_file = expected.get(name.as_str()).copied().ok_or_else(|| {
+            integrity(format!(
+                "embedded ffmpeg archive contains unexpected file {name}"
+            ))
+        })?;
+        if !entry.header().entry_type().is_file() {
+            return Err(integrity(format!(
+                "embedded ffmpeg archive entry {name} is not a regular file"
+            )));
+        }
+        if entry.size() != expected_file.size {
+            return Err(integrity(format!(
+                "embedded ffmpeg archive entry {name} has size {}, expected {}",
+                entry.size(),
+                expected_file.size
+            )));
+        }
+        if !seen.insert(name.clone()) {
+            return Err(integrity(format!(
+                "embedded ffmpeg archive contains {name} more than once"
+            )));
+        }
         let destination = staging.join(&relative);
         if let Some(parent) = destination.parent() {
             fs::create_dir_all(parent).map_err(|e| fs_error(parent, e))?;
         }
-        let mut entry = zip.by_name(&file.path).map_err(|e| {
-            WatchdogError::new(
-                ErrorCode::MediaIntegrityMismatch,
-                format!("embedded ffmpeg archive is missing {}", file.path),
-            )
-            .with_source(e)
-        })?;
         let mut writer = HashingWriter::new(
             fs::File::create(&destination).map_err(|e| fs_error(&destination, e))?,
         );
         io::copy(&mut entry, &mut writer).map_err(|e| fs_error(&destination, e))?;
         let (digest, size) = writer.finish();
-        if size != file.size || !digest.eq_ignore_ascii_case(&file.sha256) {
+        if size != expected_file.size || !digest.eq_ignore_ascii_case(&expected_file.sha256) {
             return Err(integrity(format!(
-                "embedded ffmpeg file {} failed verification (size {size}, sha256 {digest})",
-                file.path
+                "embedded ffmpeg file {name} failed verification (size {size}, sha256 {digest})"
             )));
         }
         #[cfg(unix)]
         {
-            if file.path.starts_with("bin/") {
+            if name.starts_with("bin/") {
                 use std::os::unix::fs::PermissionsExt;
                 fs::set_permissions(&destination, fs::Permissions::from_mode(0o755))
                     .map_err(|e| fs_error(&destination, e))?;
             }
         }
     }
+
+    for file in &manifest.files {
+        if !seen.contains(&file.path) {
+            return Err(integrity(format!(
+                "embedded ffmpeg archive is missing {}",
+                file.path
+            )));
+        }
+    }
     Ok(())
+}
+
+fn invalid_archive(message: &'static str) -> impl FnOnce(io::Error) -> WatchdogError {
+    move |error| {
+        WatchdogError::new(
+            ErrorCode::MediaIntegrityMismatch,
+            format!("{message}: {error}"),
+        )
+        .with_source(error)
+    }
 }
 
 fn from_tools_dir(dir: &Path, origin: ToolOrigin) -> Result<FfmpegTools> {
@@ -554,16 +611,40 @@ struct ManifestFile {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
-
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+    use tar::{Builder, Header};
     use tempfile::TempDir;
-    use zip::write::SimpleFileOptions;
-    use zip::ZipWriter;
 
     use super::*;
 
     const VERSION: &str = "8.1.4";
     const TARGET: &str = "test-x86_64";
+
+    fn tar_bytes(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
+        let encoder = GzEncoder::new(Vec::new(), Compression::default());
+        let mut builder = Builder::new(encoder);
+        for (name, body) in entries {
+            let mut header = Header::new_ustar();
+            header.set_path(name).expect("tar path");
+            header.set_size(body.len() as u64);
+            header.set_mode(if name.starts_with("bin/") {
+                0o755
+            } else {
+                0o644
+            });
+            header.set_mtime(0);
+            header.set_cksum();
+            builder
+                .append(&header, body.as_slice())
+                .expect("append tar entry");
+        }
+        builder
+            .into_inner()
+            .expect("finish tar")
+            .finish()
+            .expect("finish gzip")
+    }
 
     fn build_archive(files: &[(&str, &[u8])], unsafe_path: Option<&str>) -> Vec<u8> {
         let mut entries: Vec<(String, Vec<u8>)> = files
@@ -584,7 +665,6 @@ mod tests {
                 "size": 4,
                 "sha256": sha256_hex(b"evil"),
             }));
-            entries.push((path.to_string(), b"evil".to_vec()));
         }
         let manifest = serde_json::json!({
             "tool": "ffmpeg",
@@ -593,23 +673,19 @@ mod tests {
             "license": "LGPL-2.1-or-later",
             "files": manifest_files,
         });
-        entries.push((
+        let mut archive_entries = vec![(
             MANIFEST_NAME.to_string(),
             serde_json::to_vec(&manifest).expect("manifest json"),
-        ));
-
-        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-        let options = SimpleFileOptions::default();
-        for (name, body) in entries {
-            writer.start_file(name, options).expect("start file");
-            writer.write_all(&body).expect("write file");
-        }
-        writer.finish().expect("finish zip").into_inner()
+        )];
+        archive_entries.append(&mut entries);
+        tar_bytes(&archive_entries)
     }
 
     fn archive_with_binaries() -> Vec<u8> {
+        let ffmpeg = format!("bin/{}", exe_name("ffmpeg"));
+        let ffprobe = format!("bin/{}", exe_name("ffprobe"));
         build_archive(
-            &[("bin/ffmpeg", b"ffmpeg"), ("bin/ffprobe", b"ffprobe")],
+            &[(ffmpeg.as_str(), b"ffmpeg"), (ffprobe.as_str(), b"ffprobe")],
             None,
         )
     }
@@ -667,32 +743,26 @@ mod tests {
     #[test]
     fn rejects_tampered_payload() {
         let temp = TempDir::new().expect("tempdir");
-        // Manifest claims the original body, the zip carries different bytes.
-        let mut entries: Vec<(String, Vec<u8>)> = vec![
-            ("bin/ffmpeg".to_string(), b"tampered".to_vec()),
-            ("bin/ffprobe".to_string(), b"ffprobe".to_vec()),
-        ];
+        // Manifest claims the original body, the tar carries different bytes.
+        let ffmpeg = format!("bin/{}", exe_name("ffmpeg"));
+        let ffprobe = format!("bin/{}", exe_name("ffprobe"));
         let manifest = serde_json::json!({
             "tool": "ffmpeg",
             "version": VERSION,
             "target": TARGET,
             "files": [
-                {"path": "bin/ffmpeg", "size": 6, "sha256": sha256_hex(b"ffmpeg")},
-                {"path": "bin/ffprobe", "size": 7, "sha256": sha256_hex(b"ffprobe")},
+                {"path": &ffmpeg, "size": 8, "sha256": sha256_hex(b"ffmpeg")},
+                {"path": &ffprobe, "size": 7, "sha256": sha256_hex(b"ffprobe")},
             ],
         });
-        entries.push((
-            MANIFEST_NAME.to_string(),
-            serde_json::to_vec(&manifest).expect("manifest json"),
-        ));
-        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-        for (name, body) in &entries {
-            writer
-                .start_file(name.clone(), SimpleFileOptions::default())
-                .expect("start file");
-            writer.write_all(body).expect("write file");
-        }
-        let archive = writer.finish().expect("finish zip").into_inner();
+        let archive = tar_bytes(&[
+            (
+                MANIFEST_NAME.to_string(),
+                serde_json::to_vec(&manifest).expect("manifest json"),
+            ),
+            (ffmpeg, b"tampered".to_vec()),
+            (ffprobe, b"ffprobe".to_vec()),
+        ]);
         let error = ensure_extracted(
             temp.path(),
             &archive,
