@@ -1,7 +1,8 @@
 # Verification records
 
-Physical-device verification runs for watchdog milestones, one file per milestone:
-`docs/verification/<date>-<milestone>.md`.
+Verification runs for watchdog milestones, one file per milestone:
+`docs/verification/<date>-<milestone>.md`. Device-facing milestones must include the
+physical-device evidence below; host-only tasks record the CI artifact and machine instead.
 
 Start from [TEMPLATE.md](TEMPLATE.md). Records must state: artifact id (CI run id + commit
 SHA), checksums, device model(s) + Android version(s)/OEM(s), exact steps executed,
@@ -35,3 +36,4 @@ Rules (from TASK.md §6/§7):
 | 2026-11-12 | M4-T13 (on-device state panels, high-contrast mode, live latency) | CI run 43189751860, commit `e259f7c` | Samsung SM-A515F, Android 13 | PASS — [record](2026-11-12-m4-panels.md) |
 | 2026-11-12 | M4-T14 (filming guide reviewed against real captures) | CI run 43189751860, commit `e259f7c` | Samsung SM-A515F, Android 13 | PASS — [captures](2026-11-12-m4-filming/frame-analysis.txt) |
 | 2026-11-18 | M6-T11 (web UI docs, annotated screenshots) | CI run 44331842267, commit `de6670e` (merged `d2cd9ea`) | Samsung SM-A515F, Android 13 | PASS — [record](2026-11-18-m6-ui.md) |
+| 2026-12-12 | M7-T02 (bundled LGPL ffmpeg/ffprobe) | CI run 49001888012, commit `91fd2a3` (merged `bdc6b6f`) | n/a — host-only | PASS — [record](2026-12-12-m7-ffmpeg.md) |
