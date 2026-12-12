@@ -12,6 +12,7 @@ Deterministic media used by analyzer and pipeline tests (see TASK.md M1-T10, M7)
 | `video/black-segment-4s.mp4` | video | black segment from t=2 s; `blackdetect` fixture |
 | `video/frozen-segment-4s.mp4` | video | frozen tail from t=2 s; `freezedetect` fixture |
 | `video/spinner-segment-4s.mp4` | video | rotating spinner; buffering-detector fixture |
+| `probe/clean-4s.json` | ffprobe JSON | real ffprobe 8 snapshot of `clean-4s.mp4`; probe/`stream_info` parser tests |
 | `audio/tone-then-silence-4s.wav` | audio | 1 s tone + 3 s silence; `silencedetect` fixture |
 
 All fixtures are 320×240 (images/video) or 8 kHz mono (audio), 4 s long, and
@@ -34,7 +35,8 @@ but H.264 payload bytes differ across encoder builds. Therefore:
 
 - `--verify` checks **structure and content** (codec, resolution, duration,
   and that black/freeze/silence detectors find the expected segments); it
-  never compares bytes.
+  never compares bytes. The committed `probe/clean-4s.json` is checked against
+  the same essentials, not against the live ffprobe output.
 - `SHA256SUMS` lists hashes from the reference toolchain (ffmpeg 7.x) for
   convenience; a hash mismatch across environments is not a failure by itself —
   run `--verify` instead.

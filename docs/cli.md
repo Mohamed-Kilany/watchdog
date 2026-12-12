@@ -110,7 +110,7 @@ media (M5), analysis (M7) and settings (M9) stores land.
 `still [--serial] [--output PATH]` · `burst [--serial] [--count N] [--interval-ms MS] [--from-stream]` · `record start [--serial] [--duration-secs N]` · `record stop [--serial]` *(M5)*
 
 ### `watchdog analyze <subcommand>`
-`run --file PATH [--analyzers IDS] [--params JSON] [--json]` · `report <id> [--format json|html] [--output PATH]` · `list-analyzers [--json]` *(framework: M7-T01; media ids: M5)*
+`run --file PATH [--analyzers IDS] [--params JSON] [--json]` · `probe --file PATH [--json]` · `report <id> [--format json|html] [--output PATH]` · `list-analyzers [--json]` *(framework: M7-T01; probe: M7-T03; media ids: M5)*
 
 ### `watchdog schedule <subcommand>`
 `add --name N (--cron CRON | --preset P) --device SERIAL [--record-secs N] [--profile P]` ·

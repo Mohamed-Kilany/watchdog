@@ -2537,6 +2537,7 @@ dependencies = [
  "time",
  "tracing",
  "watchdog-core",
+ "watchdog-media",
 ]
 
 [[package]]

@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use clap::Subcommand;
 use serde_json::Value;
 
+use watchdog_analyzers::builtin::StreamInfo;
 use watchdog_analyzers::{
     AnalyzerError, AnalyzerInput, CancellationToken, FileReportStore, ProgressEvent, ProgressSink,
     Registry, Report, RunOptions, RunStatus,
@@ -14,6 +15,7 @@ use watchdog_analyzers::{
 use watchdog_core::config::Config;
 use watchdog_core::error::{ErrorCode, WatchdogError};
 use watchdog_core::paths;
+use watchdog_media::probe::MediaProbe;
 
 use super::not_implemented;
 
@@ -35,6 +37,15 @@ pub enum AnalyzeCommand {
         #[arg(long, value_name = "JSON", default_value = "{}")]
         params: String,
         /// Print the full JSON report to stdout.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print container and stream metadata with the bundled ffprobe.
+    Probe {
+        /// File to probe.
+        #[arg(long, value_name = "PATH")]
+        file: PathBuf,
+        /// Emit the normalized probe as JSON.
         #[arg(long)]
         json: bool,
     },
@@ -68,6 +79,7 @@ pub fn run(cmd: &AnalyzeCommand, cfg: &Config) -> watchdog_core::Result<()> {
             params,
             json,
         } => run_analysis(
+            cfg,
             &store,
             file.as_deref(),
             media_id.as_deref(),
@@ -75,6 +87,7 @@ pub fn run(cmd: &AnalyzeCommand, cfg: &Config) -> watchdog_core::Result<()> {
             params,
             *json,
         ),
+        AnalyzeCommand::Probe { file, json } => probe_file(cfg, file, *json),
         AnalyzeCommand::Report {
             report_id,
             format,
@@ -85,6 +98,7 @@ pub fn run(cmd: &AnalyzeCommand, cfg: &Config) -> watchdog_core::Result<()> {
 }
 
 fn run_analysis(
+    cfg: &Config,
     store: &FileReportStore,
     file: Option<&Path>,
     media_id: Option<&str>,
@@ -107,7 +121,7 @@ fn run_analysis(
     let input = AnalyzerInput::from_file(file).map_err(map_analyzer)?;
     let analyzer_ids = parse_ids(analyzers);
     let params = parse_params(params)?;
-    let registry = Registry::with_builtins();
+    let registry = registry_for(cfg);
 
     let cancel = CancellationToken::new();
     let handler_cancel = cancel.clone();
@@ -148,6 +162,91 @@ fn run_analysis(
         )));
     }
     Ok(())
+}
+
+/// Registry with the host's resolved ffprobe wired into `stream_info`.
+///
+/// A missing toolchain is not fatal here: `file_checksum` and the report
+/// pipeline still work, and `stream_info` reports the actionable ffprobe error.
+fn registry_for(cfg: &Config) -> Registry {
+    let mut registry = Registry::with_builtins();
+    match watchdog_media::tools::resolve(&cfg.data_dir, cfg.ffmpeg_path.as_deref()) {
+        Ok(tools) => registry.register(StreamInfo::with_ffprobe(tools.ffprobe)),
+        Err(error) => tracing::warn!(
+            %error,
+            "ffprobe could not be resolved; stream_info will look for ffprobe on PATH"
+        ),
+    }
+    registry
+}
+
+fn probe_file(cfg: &Config, file: &Path, json: bool) -> watchdog_core::Result<()> {
+    let tools = watchdog_media::tools::resolve(&cfg.data_dir, cfg.ffmpeg_path.as_deref())?;
+    let probe = watchdog_media::probe::probe(&tools.ffprobe, file)?;
+    if json {
+        let text = serde_json::to_string_pretty(&probe).map_err(|error| {
+            WatchdogError::new(
+                ErrorCode::Internal,
+                format!("cannot serialize probe: {error}"),
+            )
+            .with_source(error)
+        })?;
+        println!("{text}");
+        return Ok(());
+    }
+    print_probe(file, &probe);
+    Ok(())
+}
+
+fn print_probe(file: &Path, probe: &MediaProbe) {
+    println!("file      {}", file.display());
+    println!(
+        "format    {}",
+        probe.format.format_name.as_deref().unwrap_or("unknown")
+    );
+    if let Some(duration_ms) = probe.format.duration_ms {
+        println!("duration  {:.2} s", duration_ms as f64 / 1000.0);
+    }
+    if let Some(size_bytes) = probe.format.size_bytes {
+        println!("size      {size_bytes} bytes");
+    }
+    if let Some(bit_rate) = probe.format.bit_rate {
+        println!("bitrate   {bit_rate} bit/s");
+    }
+    for (position, video) in probe.video_streams.iter().enumerate() {
+        let mut facts = vec![format!(
+            "{} {}x{}",
+            video.codec.as_deref().unwrap_or("video"),
+            video.width.unwrap_or(0),
+            video.height.unwrap_or(0)
+        )];
+        if let Some(frame_rate) = video.frame_rate {
+            facts.push(format!("{frame_rate:.2} fps"));
+        }
+        if let Some(pixel_format) = &video.pixel_format {
+            facts.push(pixel_format.clone());
+        }
+        if let Some(profile) = &video.profile {
+            facts.push(profile.clone());
+        }
+        if video.rotation_degrees % 360 != 0 {
+            facts.push(format!("rotation {} deg", video.rotation_degrees));
+        }
+        println!("video {position}  {}", facts.join(", "));
+    }
+    for (position, audio) in probe.audio_streams.iter().enumerate() {
+        let mut facts = vec![audio.codec.as_deref().unwrap_or("audio").to_string()];
+        if let Some(channels) = audio.channels {
+            facts.push(format!("{channels} ch"));
+        }
+        if let Some(channel_layout) = &audio.channel_layout {
+            facts.push(channel_layout.clone());
+        }
+        if let Some(sample_rate) = audio.sample_rate {
+            facts.push(format!("{sample_rate} Hz"));
+        }
+        println!("audio {position}  {}", facts.join(", "));
+    }
 }
 
 fn show_report(

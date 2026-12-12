@@ -28,6 +28,7 @@ FIXTURES = os.path.join(ROOT, "tests", "fixtures")
 IMAGE_DIR = os.path.join(FIXTURES, "images")
 VIDEO_DIR = os.path.join(FIXTURES, "video")
 AUDIO_DIR = os.path.join(FIXTURES, "audio")
+PROBE_DIR = os.path.join(FIXTURES, "probe")
 
 BITEXACT = ["-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact", "-map_metadata", "-1"]
 
@@ -121,6 +122,20 @@ def gen_audio():
            os.path.join(AUDIO_DIR, "tone-then-silence-4s.wav"))
 
 
+def gen_probe():
+    os.makedirs(PROBE_DIR, exist_ok=True)
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams",
+         os.path.join(VIDEO_DIR, "clean-4s.mp4")],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    with open(os.path.join(PROBE_DIR, "clean-4s.json"), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(out)
+    print("ok probe/clean-4s.json")
+
+
 def sha256sums():
     import hashlib
 
@@ -162,6 +177,26 @@ def verify_video(name, min_seconds, max_seconds, expect_black=False, expect_free
     print(f"ok {name}")
 
 
+def verify_probe():
+    path = os.path.join(PROBE_DIR, "clean-4s.json")
+    expect(os.path.isfile(path), "probe/clean-4s.json is missing")
+    with open(path, encoding="utf-8") as handle:
+        info = json.load(handle)
+    streams = info.get("streams", [])
+    video = [stream for stream in streams if stream.get("codec_type") == "video"]
+    audio = [stream for stream in streams if stream.get("codec_type") == "audio"]
+    expect(len(video) == 1, "probe/clean-4s.json: video stream count")
+    expect(video[0].get("codec_name") == "h264", "probe/clean-4s.json: video codec")
+    expect((video[0].get("width"), video[0].get("height")) == (320, 240), "probe/clean-4s.json: resolution")
+    expect(video[0].get("r_frame_rate") == "12/1", "probe/clean-4s.json: frame rate")
+    expect(len(audio) == 1, "probe/clean-4s.json: audio stream count")
+    expect(audio[0].get("codec_name") == "aac", "probe/clean-4s.json: audio codec")
+    expect(int(audio[0].get("sample_rate", 0)) == 44100, "probe/clean-4s.json: sample rate")
+    duration = float(info["format"]["duration"])
+    expect(3.9 <= duration <= 4.1, "probe/clean-4s.json: duration")
+    print("ok probe/clean-4s.json")
+
+
 def verify():
     for name in ["gradient-320x240.png", "solid-black-320x240.png", "solid-white-320x240.png", "solid-green-320x240.png"]:
         path = os.path.join(IMAGE_DIR, name)
@@ -175,6 +210,7 @@ def verify():
     verify_video("black-segment-4s.mp4", 3.5, 4.5, expect_black=True)
     verify_video("frozen-segment-4s.mp4", 3.5, 4.5, expect_freeze=True)
     verify_video("spinner-segment-4s.mp4", 3.5, 4.5)
+    verify_probe()
 
     audio_path = os.path.join(AUDIO_DIR, "tone-then-silence-4s.wav")
     info = ffprobe_json(audio_path, "stream=codec_name,sample_rate,channels", "format=duration")
@@ -201,6 +237,7 @@ def main():
     gen_images()
     gen_videos()
     gen_audio()
+    gen_probe()
     sha256sums()
     print("fixtures generated under tests/fixtures/")
     return 0
