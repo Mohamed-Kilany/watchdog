@@ -25,6 +25,9 @@ Camera2 app (`android/`, package `app.watchdog.remote`).
 
 ## Current state (last updated 2026-12-12, after PR #95)
 
+- PR #99 (`rand` 0.10.5 bump) is in progress; 0.10 removed `thread_rng` and
+  `RngCore` from the rand root, so `rand::rng()` plus `rand::Rng` are used by the
+  affected ADB and device call sites and the lockfile is refreshed to getrandom 0.4.4.
 - M1–M6 complete. M6-T11 (annotated real-device screenshots) merged as `a041600`
   (PR #52). `AGENTS.md` merged in PR #53 (`2b6e1d0`).
 - Dependency hygiene: PR #54 (`fb5722b`) moved serde/serde_core/serde_derive to `1.0.230`,

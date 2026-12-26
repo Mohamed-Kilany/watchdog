@@ -237,9 +237,8 @@ fn left_shift_3(bytes: &mut [u8; 32]) {
 }
 
 fn rand_fill(buf: &mut [u8]) {
-    // OS RNG via rand crate's thread_rng (already a dependency).
-    use rand::RngCore;
-    rand::thread_rng().fill_bytes(buf);
+    use rand::Rng;
+    rand::rng().fill_bytes(buf);
 }
 
 /// HKDF-SHA256 (RFC 5869): salt empty, IKM = spake key, info = pairing GCM key info.

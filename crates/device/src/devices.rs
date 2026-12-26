@@ -50,8 +50,8 @@ fn now_ms() -> u64 {
 }
 
 fn generate_job_id() -> String {
-    use rand::RngCore;
-    let random = rand::thread_rng().next_u64() & 0xffff_ffff_ffff;
+    use rand::Rng;
+    let random = rand::rng().next_u64() & 0xffff_ffff_ffff;
     format!("prov-{}-{random:012x}", now_ms())
 }
 
