@@ -72,15 +72,14 @@ pub async fn discover(timeout: Duration) -> Result<Vec<DiscoveredDevice>> {
                     .get_addresses_v4()
                     .into_iter()
                     .next()
-                    .map(|ip| SocketAddr::new(IpAddr::V4(*ip), port))
+                    .map(|ip| SocketAddr::new(IpAddr::V4(ip), port))
                     .or_else(|| {
                         info.get_addresses()
                             .iter()
-                            .copied()
                             .next()
-                            .map(|ip| SocketAddr::new(ip, port))
+                            .map(|ip| SocketAddr::new(ip.to_ip_addr(), port))
                     });
-                let service_type_str = info.get_type().to_string();
+                let service_type_str = info.get_primary_type().to_string();
 
                 let entry = by_guid
                     .entry(guid.clone())
@@ -101,6 +100,7 @@ pub async fn discover(timeout: Duration) -> Result<Vec<DiscoveredDevice>> {
             ServiceEvent::ServiceRemoved(..) => {}
             ServiceEvent::SearchStarted(_) => {}
             ServiceEvent::SearchStopped(_) => {}
+            _ => {}
         }
     }
 
